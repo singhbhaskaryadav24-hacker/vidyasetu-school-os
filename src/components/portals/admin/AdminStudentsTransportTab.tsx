@@ -32,7 +32,13 @@ import {
   generateStaffIDCardPDF,
   generateStudentIDCardPDF,
 } from "@/lib/pdfGenerator";
-import { Bus, CLASS_PROMOTION_LADDER, Student } from "@/types/school";
+import {
+  ALL_STANDARD_CLASSES,
+  Bus,
+  CLASS_PROMOTION_LADDER,
+  getClassSortRank,
+  Student,
+} from "@/types/school";
 
 function suggestNextAcademicYear(current: string): string {
   const m = current.match(/^(\d{4})-(\d{2,4})$/);
@@ -71,19 +77,12 @@ export function AdminStudentsTab() {
   const [promoting, setPromoting] = useState(false);
 
   const students = useMemo(() => {
-    const ladder = CLASS_PROMOTION_LADDER as readonly string[];
     return (snapshot?.students || [])
       .filter((s) => !s.is_deleted)
       .slice()
       .sort((a, b) => {
-        const idxA = ladder.findIndex(
-          (c) => c.toLowerCase() === a.class_name.toLowerCase()
-        );
-        const idxB = ladder.findIndex(
-          (c) => c.toLowerCase() === b.class_name.toLowerCase()
-        );
-        const rankA = idxA === -1 ? 99 : idxA;
-        const rankB = idxB === -1 ? 99 : idxB;
+        const rankA = getClassSortRank(a.class_name);
+        const rankB = getClassSortRank(b.class_name);
         if (rankA !== rankB) return rankA - rankB;
         return a.roll_number - b.roll_number;
       });
@@ -258,6 +257,7 @@ export function AdminStudentsTab() {
   const allClassOptions = useMemo(() => {
     const names = new Set<string>([
       ...classes.map((c) => c.name),
+      ...ALL_STANDARD_CLASSES,
       ...CLASS_PROMOTION_LADDER,
     ]);
     return Array.from(names);

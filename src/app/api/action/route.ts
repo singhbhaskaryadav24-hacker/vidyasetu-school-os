@@ -15,12 +15,12 @@ import {
 } from "@/lib/geo";
 import {
   Bus,
-  CLASS_PROMOTION_LADDER,
   DriverAttendance,
   DriverSalary,
   Exam,
   ExamMark,
   FeePayment,
+  getPromotedClassName,
   Homework,
   Notice,
   PaidPlanTier,
@@ -1199,7 +1199,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const ladder = CLASS_PROMOTION_LADDER as readonly string[];
       const activeStudents = snapshot.students.filter((s) => !s.is_deleted);
       const promotedUpdates: Array<{
         id: string;
@@ -1209,13 +1208,7 @@ export async function POST(req: NextRequest) {
       let graduatedCount = 0;
 
       for (const st of activeStudents) {
-        const idx = ladder.findIndex(
-          (c) => c.toLowerCase() === st.class_name.toLowerCase()
-        );
-        let nextClass = st.class_name;
-        if (idx >= 0 && idx < ladder.length - 1) {
-          nextClass = ladder[idx + 1];
-        }
+        const nextClass = getPromotedClassName(st.class_name);
         if (nextClass === "Graduated / Alumni") {
           graduatedCount += 1;
         }

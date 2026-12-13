@@ -464,6 +464,64 @@ export const CLASS_PROMOTION_LADDER = [
   "Graduated / Alumni",
 ] as const;
 
+export const SENIOR_SECONDARY_STREAM_CLASSES = [
+  "Class 11 (Science)",
+  "Class 11 (Commerce)",
+  "Class 11 (Arts)",
+  "Class 12 (Science)",
+  "Class 12 (Commerce)",
+  "Class 12 (Arts)",
+] as const;
+
+export const ALL_STANDARD_CLASSES = [
+  "Nursery",
+  "LKG",
+  "UKG",
+  "Class 1",
+  "Class 2",
+  "Class 3",
+  "Class 4",
+  "Class 5",
+  "Class 6",
+  "Class 7",
+  "Class 8",
+  "Class 9",
+  "Class 10",
+  "Class 11",
+  "Class 11 (Science)",
+  "Class 11 (Commerce)",
+  "Class 11 (Arts)",
+  "Class 12",
+  "Class 12 (Science)",
+  "Class 12 (Commerce)",
+  "Class 12 (Arts)",
+] as const;
+
+export function getClassSortRank(className: string): number {
+  const lower = className.trim().toLowerCase();
+  const ladder = CLASS_PROMOTION_LADDER as readonly string[];
+  const directIdx = ladder.findIndex((c) => c.toLowerCase() === lower);
+  if (directIdx >= 0) return directIdx * 10;
+  if (lower.startsWith("class 11")) return 13 * 10 + 1;
+  if (lower.startsWith("class 12")) return 14 * 10 + 1;
+  return 999;
+}
+
+export function getPromotedClassName(currentClass: string): string {
+  const trimmed = currentClass.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "class 11 (science)") return "Class 12 (Science)";
+  if (lower === "class 11 (commerce)") return "Class 12 (Commerce)";
+  if (lower === "class 11 (arts)") return "Class 12 (Arts)";
+  if (lower.startsWith("class 12")) return "Graduated / Alumni";
+  const ladder = CLASS_PROMOTION_LADDER as readonly string[];
+  const idx = ladder.findIndex((c) => c.toLowerCase() === lower);
+  if (idx >= 0 && idx < ladder.length - 1) {
+    return ladder[idx + 1];
+  }
+  return trimmed;
+}
+
 export const ACADEMIC_MONTHS = [
   "Apr 2026",
   "May 2026",

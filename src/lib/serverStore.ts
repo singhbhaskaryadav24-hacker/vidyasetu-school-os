@@ -30,6 +30,19 @@ const DATA_DIR = path.join(process.cwd(), ".data");
 const DATA_FILE = path.join(DATA_DIR, "school-db.json");
 
 let memoryStore: SchoolDatabaseSnapshot | null = null;
+let seniorClassesSynced = false;
+
+function getMissingDefaultClasses(
+  existingClasses: SchoolClass[],
+  defaultClasses: SchoolClass[]
+): SchoolClass[] {
+  const existingNames = new Set(
+    existingClasses.map((c) => c.name.trim().toLowerCase())
+  );
+  return defaultClasses.filter(
+    (c) => !existingNames.has(c.name.trim().toLowerCase())
+  );
+}
 
 function ensureLocalStore(): SchoolDatabaseSnapshot {
   if (memoryStore) return memoryStore;
@@ -69,6 +82,15 @@ function ensureLocalStore(): SchoolDatabaseSnapshot {
         ...seedFallback.settings,
         ...(parsed.settings || {}),
       };
+      const missingClasses = getMissingDefaultClasses(
+        parsed.classes || [],
+        seedFallback.classes
+      );
+      if (missingClasses.length > 0) {
+        parsed.classes = [...(parsed.classes || []), ...missingClasses].sort(
+          (a, b) => a.sort_order - b.sort_order
+        );
+      }
       memoryStore = parsed;
       return memoryStore;
     }
@@ -152,6 +174,26 @@ export async function getSnapshot(): Promise<SchoolDatabaseSnapshot> {
     }
 
     const fallback = createInitialSeedSnapshot();
+    let mappedClasses = ((classesRes.data as SchoolClass[]) || []).map((c) => ({
+      ...c,
+      monthly_tuition_fee: Number(c.monthly_tuition_fee),
+    }));
+    const missingRemoteClasses = getMissingDefaultClasses(
+      mappedClasses,
+      fallback.classes
+    );
+    if (missingRemoteClasses.length > 0 && !seniorClassesSynced) {
+      seniorClassesSynced = true;
+      const { error: upsertErr } = await sb
+        .from("classes")
+        .upsert(missingRemoteClasses, { onConflict: "name" });
+      if (!upsertErr) {
+        mappedClasses = [...mappedClasses, ...missingRemoteClasses].sort(
+          (a, b) => a.sort_order - b.sort_order
+        );
+      }
+    }
+
     return {
       mode: "supabase",
       settings: {
@@ -164,10 +206,7 @@ export async function getSnapshot(): Promise<SchoolDatabaseSnapshot> {
         ...r,
         amount_paid: Number(r.amount_paid),
       })),
-      classes: ((classesRes.data as SchoolClass[]) || []).map((c) => ({
-        ...c,
-        monthly_tuition_fee: Number(c.monthly_tuition_fee),
-      })),
+      classes: mappedClasses,
       teachers: ((teachersRes.data as Teacher[]) || []).map((t) => ({
         ...t,
         monthly_base_salary: Number(t.monthly_base_salary),

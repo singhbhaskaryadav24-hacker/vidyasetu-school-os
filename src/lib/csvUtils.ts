@@ -4,6 +4,7 @@ import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import {
   ACADEMIC_MONTHS,
+  ALL_STANDARD_CLASSES,
   CLASS_PROMOTION_LADDER,
   FeePayment,
   SchoolClass,
@@ -66,6 +67,7 @@ export async function parseAndValidateStudentFile(
 
   const validClassNames = new Set([
     ...validClasses.filter((c) => !c.is_deleted).map((c) => c.name.toLowerCase()),
+    ...ALL_STANDARD_CLASSES.map((c) => c.toLowerCase()),
     ...CLASS_PROMOTION_LADDER.filter((c) => c !== "Graduated / Alumni").map((c) =>
       c.toLowerCase()
     ),
@@ -95,7 +97,7 @@ export async function parseAndValidateStudentFile(
     }
     if (!className || !validClassNames.has(className.toLowerCase())) {
       errors.push(
-        `Row ${rowNumber}: Class "${className || "empty"}" is invalid (expected Nursery..Class 9)`
+        `Row ${rowNumber}: Class "${className || "empty"}" is invalid (expected Nursery..Class 12)`
       );
       return;
     }

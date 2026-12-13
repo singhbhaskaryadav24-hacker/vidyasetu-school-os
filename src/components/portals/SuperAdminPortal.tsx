@@ -456,7 +456,7 @@ export function SuperAdminPortal() {
                 Class & Monthly Tuition Fee Structure
               </h2>
               <p className="text-xs text-slate-500">
-                Configure Nursery to Class 9 monthly fees and exam subjects
+                Configure Nursery to Class 12 (including Senior Secondary streams) monthly fees and exam subjects
               </p>
             </div>
             <button
@@ -492,7 +492,7 @@ export function SuperAdminPortal() {
                   onChange={(e) =>
                     setEditingClass({ ...editingClass, name: e.target.value })
                   }
-                  placeholder="e.g. Class 9"
+                  placeholder="e.g. Class 12 (Science)"
                   className="glass-input w-full px-3 py-2 text-sm"
                 />
               </div>

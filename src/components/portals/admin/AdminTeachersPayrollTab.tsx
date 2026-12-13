@@ -29,6 +29,7 @@ import {
   generateSupportStaffSalarySlipPDF,
 } from "@/lib/pdfGenerator";
 import {
+  ALL_STANDARD_CLASSES,
   Bus,
   DriverSalary,
   SupportStaff,
@@ -1223,9 +1224,15 @@ export function AdminTeachersPayrollTab() {
                   }
                   className="glass-input w-full px-3 py-2 text-sm"
                 >
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.name}>
-                      {c.name}
+                  {Array.from(
+                    new Set<string>([
+                      ...classes.map((c) => c.name),
+                      ...ALL_STANDARD_CLASSES,
+                      "All / Subject Teacher",
+                    ])
+                  ).map((cName) => (
+                    <option key={cName} value={cName}>
+                      {cName}
                     </option>
                   ))}
                 </select>

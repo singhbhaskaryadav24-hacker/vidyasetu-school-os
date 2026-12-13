@@ -1,6 +1,6 @@
 -- ============================================================================
 -- VidyaSetu School OS — Complete Supabase (PostgreSQL) Schema & Seed Data
--- Target: Indian English-Medium School (Nursery to Class 9)
+-- Target: Indian English-Medium School (Nursery to Class 12)
 -- Zero-Cost Architecture: Relational tables, soft-delete vault, RLS policies,
 -- keep-alive RPC, and realistic demo seed records.
 -- ============================================================================
@@ -537,7 +537,7 @@ INSERT INTO school_settings (
   'Admin@2026'
 ) ON CONFLICT (id) DO NOTHING;
 
--- Classes: Nursery to Class 9
+-- Classes: Nursery to Class 12 (including Senior Secondary streams)
 INSERT INTO classes (id, name, sort_order, monthly_tuition_fee, subjects) VALUES
   ('20000000-0000-0000-0000-000000000001', 'Nursery', 1, 1200, ARRAY['English Phonics', 'Number Magic', 'Rhymes & Story', 'Drawing & Craft']),
   ('20000000-0000-0000-0000-000000000002', 'LKG', 2, 1350, ARRAY['English', 'Mathematics', 'Hindi', 'Picture GK', 'Art']),
@@ -550,7 +550,16 @@ INSERT INTO classes (id, name, sort_order, monthly_tuition_fee, subjects) VALUES
   ('20000000-0000-0000-0000-000000000009', 'Class 6', 9, 2200, ARRAY['English', 'Mathematics', 'Hindi', 'Science', 'Social Science']),
   ('20000000-0000-0000-0000-000000000010', 'Class 7', 10, 2350, ARRAY['English', 'Mathematics', 'Hindi', 'Science', 'Social Science']),
   ('20000000-0000-0000-0000-000000000011', 'Class 8', 11, 2500, ARRAY['English', 'Mathematics', 'Hindi', 'Science', 'Social Science']),
-  ('20000000-0000-0000-0000-000000000012', 'Class 9', 12, 2800, ARRAY['English', 'Mathematics', 'Hindi', 'Science', 'Social Science'])
+  ('20000000-0000-0000-0000-000000000012', 'Class 9', 12, 2800, ARRAY['English', 'Mathematics', 'Hindi', 'Science', 'Social Science']),
+  ('20000000-0000-0000-0000-000000000013', 'Class 10', 13, 3000, ARRAY['English', 'Mathematics', 'Hindi', 'Science', 'Social Science']),
+  ('20000000-0000-0000-0000-000000000014', 'Class 11', 14, 3400, ARRAY['English Core', 'Mathematics', 'Physics', 'Chemistry', 'Computer Science']),
+  ('20000000-0000-0000-0000-000000000015', 'Class 11 (Science)', 15, 3500, ARRAY['English Core', 'Physics', 'Chemistry', 'Mathematics', 'Biology']),
+  ('20000000-0000-0000-0000-000000000016', 'Class 11 (Commerce)', 16, 3300, ARRAY['English Core', 'Accountancy', 'Business Studies', 'Economics', 'Mathematics']),
+  ('20000000-0000-0000-0000-000000000017', 'Class 11 (Arts)', 17, 3200, ARRAY['English Core', 'History', 'Political Science', 'Geography', 'Economics']),
+  ('20000000-0000-0000-0000-000000000018', 'Class 12', 18, 3600, ARRAY['English Core', 'Mathematics', 'Physics', 'Chemistry', 'Computer Science']),
+  ('20000000-0000-0000-0000-000000000019', 'Class 12 (Science)', 19, 3700, ARRAY['English Core', 'Physics', 'Chemistry', 'Mathematics', 'Biology']),
+  ('20000000-0000-0000-0000-000000000020', 'Class 12 (Commerce)', 20, 3500, ARRAY['English Core', 'Accountancy', 'Business Studies', 'Economics', 'Mathematics']),
+  ('20000000-0000-0000-0000-000000000021', 'Class 12 (Arts)', 21, 3400, ARRAY['English Core', 'History', 'Political Science', 'Geography', 'Economics'])
 ON CONFLICT (name) DO NOTHING;
 
 -- Teachers
@@ -641,6 +650,6 @@ ON CONFLICT (id) DO NOTHING;
 -- Notices
 INSERT INTO notices (id, title, content, priority, target_audience, published_by) VALUES
   ('90000000-0000-0000-0000-000000000001', 'Annual Sports Day & Winter Carnival 2026', 'Parents are cordially invited to the Annual Sports Meet on 18th December 2026 at 9:30 AM on the main school ground.', 'Important', 'All', 'Principal Office'),
-  ('90000000-0000-0000-0000-000000000002', 'Winter Uniform Mandatory from Monday', 'All students from Nursery to Class 9 must report in full winter uniform starting next Monday.', 'Normal', 'Parents', 'Principal Office'),
+  ('90000000-0000-0000-0000-000000000002', 'Winter Uniform Mandatory from Monday', 'All students from Nursery to Class 12 must report in full winter uniform starting next Monday.', 'Normal', 'Parents', 'Principal Office'),
   ('90000000-0000-0000-0000-000000000003', 'Staff Meeting — Half-Yearly Result Review', 'All class teachers must finalize pending marks entry by 4:00 PM today.', 'Urgent', 'Teachers', 'Principal Office')
 ON CONFLICT (id) DO NOTHING;
