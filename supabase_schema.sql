@@ -463,6 +463,12 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Ensure anon/authenticated/service_role can query and mutate public schema tables & sequences
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
+
 -- ============================================================================
 -- IDEMPOTENT COLUMN UPGRADES (Safe to re-run on existing databases)
 -- ============================================================================
