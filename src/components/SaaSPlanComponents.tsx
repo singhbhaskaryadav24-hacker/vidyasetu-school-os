@@ -425,7 +425,7 @@ export function SchoolSubscriptionView({
             >
               {submitting
                 ? "Submitting UTR..."
-                : "Submit Payment Proof for Super Admin Approval"}
+                : "Submit Payment Proof for Plan Activation"}
             </button>
           </form>
         )}
@@ -468,7 +468,7 @@ export function ExpiredSubscriptionGate({
               All school data is safely preserved.{" "}
               {isPrincipal
                 ? "Select any plan below and submit your Direct UPI UTR to reactivate immediately."
-                : "Please contact your School Principal or System Owner to renew the school subscription."}
+                : "Please contact your School Principal or VidyaSetu Support to renew the school subscription."}
             </p>
           </div>
         </div>

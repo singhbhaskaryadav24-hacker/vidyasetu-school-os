@@ -6,11 +6,19 @@
     --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
   }
 
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: #f1f5f9;
     color: #0f172a;
     min-height: 100vh;
+    min-height: 100dvh;
     overflow-x: hidden;
   }
 }
@@ -74,6 +82,16 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(71, 85, 105, 0.5);
+}
+
+@media (max-width: 1023px) {
+  .ambient-mesh-bg {
+    background-attachment: scroll;
+  }
+}
+
+.safe-pb-nav {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 @media print {

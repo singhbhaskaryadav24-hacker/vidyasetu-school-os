@@ -47,6 +47,7 @@ export function GlassModal({
             className={`glass-card-strong w-full ${maxWidth} p-5 sm:p-6 relative my-auto max-h-[90vh] overflow-y-auto`}
             onClick={(e) => e.stopPropagation()}
           >
+      {/* Mobile PWA Touch-Safe Header & Modal */}
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200/70">
               <div>
                 <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
@@ -61,7 +62,7 @@ export function GlassModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-2 rounded-xl bg-slate-100/80 hover:bg-slate-200/90 text-slate-600 transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-slate-100/80 hover:bg-slate-200/90 text-slate-600 transition-colors cursor-pointer flex items-center justify-center shrink-0"
                 aria-label="Close modal"
               >
                 <X className="w-4 h-4" />
@@ -185,10 +186,10 @@ export function VideoGuideButton({
               No Tutorial Video Configured Yet for {roleTitle}
             </h4>
             <p className="text-sm text-slate-600 max-w-md mx-auto mt-2">
-              The System Owner (Super Admin) can paste an Unlisted YouTube URL
-              in{" "}
+              Your platform administrator can paste an Unlisted YouTube URL in
+              the{" "}
               <span className="font-semibold text-indigo-700">
-                Super Admin → AI Tutorial Video Links Manager
+                AI Tutorial Video Links Manager
               </span>{" "}
               and it will play right inside this modal immediately.
             </p>
@@ -239,7 +240,7 @@ export function PortalShell({
   const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row pb-20 lg:pb-0">
+    <div className="min-h-screen min-h-[100dvh] flex flex-col lg:flex-row pb-24 lg:pb-0 overflow-x-hidden">
       {/* Desktop Collapsible Glass Sidebar */}
       <aside
         className={`hidden lg:flex flex-col sticky top-0 h-screen p-3 transition-all duration-300 z-30 ${
@@ -340,34 +341,35 @@ export function PortalShell({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 p-3 sm:p-5 lg:p-6 gap-4 sm:gap-5">
         {/* Top Glass Executive Header */}
-        <header className="glass-card-strong px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 sticky top-2 z-20">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="lg:hidden w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-700 to-emerald-600 text-white font-extrabold flex items-center justify-center shrink-0">
+        <header className="glass-card-strong px-3.5 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5 sticky top-0 lg:top-2 z-30">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="lg:hidden w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-700 to-emerald-600 text-white font-extrabold flex items-center justify-center shrink-0">
               {settings.school_name.slice(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
+                <h1 className="text-sm sm:text-lg font-extrabold text-slate-900 truncate">
                   {settings.school_name}
                 </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                <span className="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70 shrink-0">
                   {roleLabel}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                 {userName} • AY {settings.academic_year}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {headerExtra}
             <VideoGuideButton role={role} settings={settings} />
             <button
               type="button"
               onClick={onLogout}
-              className="lg:hidden p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
-              title="Logout"
+              className="lg:hidden min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer flex items-center justify-center"
+              title="Sign Out"
+              aria-label="Sign Out"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -388,7 +390,7 @@ export function PortalShell({
 
       {/* Mobile PWA Bottom Navigation Bar */}
       <nav
-        className={`lg:hidden fixed bottom-2 left-2 right-2 z-40 glass-card-strong px-1.5 py-1.5 ${
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 glass-card-strong !rounded-none !rounded-t-2xl border-t border-white/80 px-1.5 pt-1.5 safe-pb-nav ${
           navItems.length === 6
             ? "grid grid-cols-6 gap-1"
             : "flex items-center justify-around gap-1"
@@ -403,7 +405,7 @@ export function PortalShell({
               key={item.id}
               type="button"
               onClick={() => onTabChange(item.id)}
-              className={`flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-xl text-[11px] leading-none font-bold transition-all cursor-pointer min-w-0 ${
+              className={`flex flex-col items-center justify-center gap-1 min-h-[48px] px-1 py-1.5 rounded-xl text-[11px] leading-none font-bold transition-all cursor-pointer min-w-0 ${
                 active
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-slate-600 hover:text-slate-900"

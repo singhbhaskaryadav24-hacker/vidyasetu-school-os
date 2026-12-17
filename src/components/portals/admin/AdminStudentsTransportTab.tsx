@@ -20,7 +20,12 @@ import { toast } from "sonner";
 import { useSchool } from "@/context/SchoolContext";
 import { GlassModal, LiveStatusPill } from "@/components/GlassUI";
 import { PhotoUploadField } from "@/components/PhotoUploadField";
+import {
+  ShareLoginButtons,
+  ShareLoginModal,
+} from "@/components/ShareLoginControl";
 import LiveBusMap from "@/components/LiveBusMap";
+import { ShareLoginPayload } from "@/lib/shareLogin";
 import {
   downloadSampleStudentTemplateCSV,
   exportUDISEPlusCSV,
@@ -75,6 +80,9 @@ export function AdminStudentsTab() {
     suggestNextAcademicYear(snapshot?.settings.academic_year || "2026-27")
   );
   const [promoting, setPromoting] = useState(false);
+  const [sharePayload, setSharePayload] = useState<ShareLoginPayload | null>(
+    null
+  );
 
   const students = useMemo(() => {
     return (snapshot?.students || [])
@@ -116,14 +124,28 @@ export function AdminStudentsTab() {
   const handleSaveStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentModal) return;
+    const isNew = !studentModal.id;
     const res = await runAction<{ ok: boolean; student: Student }>(
       "UPSERT_STUDENT",
       studentModal as Record<string, unknown>,
       { silentToast: `Saved student ${studentModal.student_name}` }
     );
     if (res?.ok) {
+      const saved = res.student;
       setStudentModal(null);
       setPhotoKb(null);
+      if (isNew && saved) {
+        setSharePayload({
+          role: "parent",
+          recipientName: saved.father_name || saved.student_name,
+          mobile: saved.mobile,
+          secretLabel: "Student DOB",
+          secretValue: saved.dob,
+          schoolName:
+            snapshot?.settings.school_name || "VidyaSetu Public Academy",
+          extraNote: `Student: ${saved.student_name} (${saved.class_name}) • Admission ID: ${saved.admission_id}`,
+        });
+      }
     }
   };
 
@@ -364,21 +386,21 @@ export function AdminStudentsTab() {
       </div>
 
       {/* Filters */}
-      <div className="glass-card p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+      <div className="glass-card p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+        <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by Student Name, SCH-2026 ID, Father Name, or Mobile..."
-            className="glass-input w-full pl-9 pr-3 py-2 text-sm"
+            placeholder="Search Name, SCH-2026 ID, Father, or Mobile..."
+            className="glass-input w-full min-h-[44px] pl-9 pr-3 py-2 text-sm"
           />
         </div>
         <select
           value={classFilter}
           onChange={(e) => setClassFilter(e.target.value)}
-          className="glass-input px-3.5 py-2 text-sm font-semibold"
+          className="glass-input w-full sm:w-auto min-h-[44px] px-3.5 py-2 text-sm font-semibold"
         >
           <option value="ALL">All Classes ({students.length})</option>
           {allClassOptions.map((cName) => (
@@ -439,49 +461,65 @@ export function AdminStudentsTab() {
                 <p>Bus: {bus ? `${bus.bus_number} (${bus.route_name})` : "Self Drop"}</p>
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    generateStudentIDCardPDF(
-                      snapshot!.settings,
-                      st,
-                      bus ? `${bus.bus_number} (${bus.route_name})` : undefined
-                    )
-                  }
-                  className="flex-1 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <IdCard className="w-3.5 h-3.5" />
-                  ID Card PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhotoKb(
-                      st.photo_base64
-                        ? Math.max(1, Math.round((st.photo_base64.length * 0.75) / 1024))
-                        : null
-                    );
-                    setStudentModal(st);
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      generateStudentIDCardPDF(
+                        snapshot!.settings,
+                        st,
+                        bus ? `${bus.bus_number} (${bus.route_name})` : undefined
+                      )
+                    }
+                    className="flex-1 min-h-[40px] py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <IdCard className="w-3.5 h-3.5" />
+                    ID Card PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoKb(
+                        st.photo_base64
+                          ? Math.max(1, Math.round((st.photo_base64.length * 0.75) / 1024))
+                          : null
+                      );
+                      setStudentModal(st);
+                    }}
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runAction(
+                        "SOFT_DELETE",
+                        { table: "students", id: st.id },
+                        { silentToast: `Moved ${st.student_name} to Trash` }
+                      )
+                    }
+                    className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer flex items-center justify-center"
+                    title="Soft Delete Student"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+                <ShareLoginButtons
+                  compact
+                  payload={{
+                    role: "parent",
+                    recipientName: st.father_name || st.student_name,
+                    mobile: st.mobile,
+                    secretLabel: "Student DOB",
+                    secretValue: st.dob,
+                    schoolName:
+                      snapshot?.settings.school_name ||
+                      "VidyaSetu Public Academy",
+                    extraNote: `Student: ${st.student_name} (${st.class_name}) • ID: ${st.admission_id}`,
                   }}
-                  className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAction(
-                      "SOFT_DELETE",
-                      { table: "students", id: st.id },
-                      { silentToast: `Moved ${st.student_name} to Trash` }
-                    )
-                  }
-                  className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
-                  title="Soft Delete Student"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                />
               </div>
             </div>
           );
@@ -974,6 +1012,11 @@ export function AdminStudentsTab() {
           </div>
         </form>
       </GlassModal>
+
+      <ShareLoginModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+      />
     </div>
   );
 }
@@ -985,6 +1028,8 @@ export function AdminTransportTab() {
   const [selectedBusId, setSelectedBusId] = useState<string>(
     snapshot?.buses.find((b) => !b.is_deleted)?.id || ""
   );
+  const [shareDriverPayload, setShareDriverPayload] =
+    useState<ShareLoginPayload | null>(null);
 
   const buses = useMemo(
     () => (snapshot?.buses || []).filter((b) => !b.is_deleted),
@@ -1003,7 +1048,8 @@ export function AdminTransportTab() {
   const handleSaveBus = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!busModal) return;
-    await runAction(
+    const isNew = !busModal.id;
+    const res = await runAction(
       "UPSERT_BUS",
       {
         ...busModal,
@@ -1014,6 +1060,18 @@ export function AdminTransportTab() {
       },
       { silentToast: `Saved bus ${busModal.bus_number}` }
     );
+    if (res && isNew) {
+      setShareDriverPayload({
+        role: "driver",
+        recipientName: String(busModal.driver_name || "Driver"),
+        mobile: String(busModal.driver_mobile || ""),
+        secretLabel: "4-Digit Driver PIN",
+        secretValue: String(busModal.driver_pin || "1111"),
+        schoolName:
+          snapshot?.settings.school_name || "VidyaSetu Public Academy",
+        extraNote: `Bus: ${busModal.bus_number || ""} • Route: ${busModal.route_name || ""}`,
+      });
+    }
     setBusModal(null);
   };
 
@@ -1091,51 +1149,67 @@ export function AdminTransportTab() {
                   Stops: {b.stops.join(" → ")} • {assignedCount} student(s)
                 </p>
 
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      generateStaffIDCardPDF(snapshot!.settings, {
-                        fullName: b.driver_name,
-                        role: "BUS DRIVER",
-                        code: b.bus_number,
-                        assignmentLabel: `Bus Route: ${b.route_name}`,
-                        mobile: b.driver_mobile,
-                        extraLine: `Stops: ${b.stops.slice(0, 3).join(", ")}`,
-                        photoBase64: b.driver_photo_base64,
-                      });
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        generateStaffIDCardPDF(snapshot!.settings, {
+                          fullName: b.driver_name,
+                          role: "BUS DRIVER",
+                          code: b.bus_number,
+                          assignmentLabel: `Bus Route: ${b.route_name}`,
+                          mobile: b.driver_mobile,
+                          extraLine: `Stops: ${b.stops.slice(0, 3).join(", ")}`,
+                          photoBase64: b.driver_photo_base64,
+                        });
+                      }}
+                      className="py-1.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <IdCard className="w-3.5 h-3.5" />
+                      ID Card PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBusModal(b);
+                        setStopsInput(b.stops.join(", "));
+                      }}
+                      className="flex-1 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold cursor-pointer"
+                    >
+                      Edit Bus
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        runAction(
+                          "SOFT_DELETE",
+                          { table: "buses", id: b.id },
+                          { silentToast: `Moved ${b.bus_number} to Trash` }
+                        );
+                      }}
+                      className="p-1.5 rounded-xl bg-rose-50 text-rose-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <ShareLoginButtons
+                    compact
+                    payload={{
+                      role: "driver",
+                      recipientName: b.driver_name,
+                      mobile: b.driver_mobile,
+                      secretLabel: "4-Digit Driver PIN",
+                      secretValue: b.driver_pin,
+                      schoolName:
+                        snapshot?.settings.school_name ||
+                        "VidyaSetu Public Academy",
+                      extraNote: `Bus: ${b.bus_number} (${b.route_name})`,
                     }}
-                    className="py-1.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <IdCard className="w-3.5 h-3.5" />
-                    ID Card PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setBusModal(b);
-                      setStopsInput(b.stops.join(", "));
-                    }}
-                    className="flex-1 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold cursor-pointer"
-                  >
-                    Edit Bus
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      runAction(
-                        "SOFT_DELETE",
-                        { table: "buses", id: b.id },
-                        { silentToast: `Moved ${b.bus_number} to Trash` }
-                      );
-                    }}
-                    className="p-1.5 rounded-xl bg-rose-50 text-rose-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  />
                 </div>
               </div>
             );
@@ -1336,6 +1410,11 @@ export function AdminTransportTab() {
           </form>
         )}
       </GlassModal>
+
+      <ShareLoginModal
+        payload={shareDriverPayload}
+        onClose={() => setShareDriverPayload(null)}
+      />
     </div>
   );
 }

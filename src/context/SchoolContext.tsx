@@ -35,6 +35,41 @@ interface SchoolContextValue {
 
 const SchoolContext = createContext<SchoolContextValue | null>(null);
 const SESSION_STORAGE_KEY = "vidyasetu_auth_session_v1";
+const SESSION_COOKIE_NAME = "vidyasetu_pwa_session";
+
+function writePersistentSession(nextSession: AuthSession | null) {
+  try {
+    if (nextSession) {
+      const encoded = JSON.stringify(nextSession);
+      localStorage.setItem(SESSION_STORAGE_KEY, encoded);
+      document.cookie = `${SESSION_COOKIE_NAME}=${encodeURIComponent(
+        encoded
+      )}; Max-Age=2592000; Path=/; SameSite=Lax`;
+    } else {
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      document.cookie = `${SESSION_COOKIE_NAME}=; Max-Age=0; Path=/; SameSite=Lax`;
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readPersistentSession(): AuthSession | null {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as AuthSession;
+    const match = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith(`${SESSION_COOKIE_NAME}=`));
+    if (match) {
+      const val = decodeURIComponent(match.split("=").slice(1).join("="));
+      return JSON.parse(val) as AuthSession;
+    }
+  } catch {
+    // ignore invalid storage
+  }
+  return null;
+}
 
 export function SchoolProvider({ children }: { children: React.ReactNode }) {
   const [snapshot, setSnapshot] = useState<SchoolDatabaseSnapshot | null>(null);
@@ -60,13 +95,9 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (raw) {
-        setSession(JSON.parse(raw) as AuthSession);
-      }
-    } catch {
-      // ignore invalid storage
+    const stored = readPersistentSession();
+    if (stored) {
+      setSession(stored);
     }
     refreshData(false);
   }, [refreshData]);
@@ -86,7 +117,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         }
         const nextSession = data.session as AuthSession;
         setSession(nextSession);
-        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+        writePersistentSession(nextSession);
         toast.success(`Welcome, ${nextSession.displayName}`);
         await refreshData(true);
         return nextSession;
@@ -100,7 +131,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     setSession(null);
-    localStorage.removeItem(SESSION_STORAGE_KEY);
+    writePersistentSession(null);
     toast.info("Signed out cleanly");
   }, []);
 
@@ -108,7 +139,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     setSession((prev) => {
       if (!prev) return prev;
       const updated = { ...prev, activeStudentId: studentId };
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updated));
+      writePersistentSession(updated);
       return updated;
     });
   }, []);

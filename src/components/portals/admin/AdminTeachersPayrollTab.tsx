@@ -21,7 +21,12 @@ import {
 import { useSchool } from "@/context/SchoolContext";
 import { GlassModal } from "@/components/GlassUI";
 import { PhotoUploadField } from "@/components/PhotoUploadField";
+import {
+  ShareLoginButtons,
+  ShareLoginModal,
+} from "@/components/ShareLoginControl";
 import { formatINR, getTodayISO } from "@/lib/geo";
+import { ShareLoginPayload } from "@/lib/shareLogin";
 import {
   generateDriverSalarySlipPDF,
   generateSalarySlipPDF,
@@ -74,6 +79,9 @@ export function AdminTeachersPayrollTab() {
   } | null>(null);
   const [payMode, setPayMode] = useState("UPI");
   const [payUtr, setPayUtr] = useState("");
+  const [sharePayload, setSharePayload] = useState<ShareLoginPayload | null>(
+    null
+  );
 
   const today = getTodayISO();
 
@@ -97,17 +105,33 @@ export function AdminTeachersPayrollTab() {
   const handleSaveTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!teacherModal) return;
+    const isNew = !teacherModal.id;
     const res = await runAction(
       "UPSERT_TEACHER",
       teacherModal as Record<string, unknown>,
       { silentToast: `Saved teacher ${teacherModal.full_name}` }
     );
-    if (res) setTeacherModal(null);
+    if (res) {
+      if (isNew) {
+        setSharePayload({
+          role: "teacher",
+          recipientName: String(teacherModal.full_name || "Teacher"),
+          mobile: String(teacherModal.mobile || ""),
+          secretLabel: "4-Digit PIN",
+          secretValue: String(teacherModal.pin || "1234"),
+          schoolName:
+            snapshot?.settings.school_name || "VidyaSetu Public Academy",
+          extraNote: `Assigned Class: ${teacherModal.assigned_class_name || "Staff"}`,
+        });
+      }
+      setTeacherModal(null);
+    }
   };
 
   const handleSaveDriver = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!driverModal) return;
+    const isNew = !driverModal.id;
     const res = await runAction(
       "UPSERT_BUS",
       {
@@ -119,18 +143,47 @@ export function AdminTeachersPayrollTab() {
       },
       { silentToast: `Saved driver ${driverModal.driver_name}` }
     );
-    if (res) setDriverModal(null);
+    if (res) {
+      if (isNew) {
+        setSharePayload({
+          role: "driver",
+          recipientName: String(driverModal.driver_name || "Driver"),
+          mobile: String(driverModal.driver_mobile || ""),
+          secretLabel: "4-Digit Driver PIN",
+          secretValue: String(driverModal.driver_pin || "1111"),
+          schoolName:
+            snapshot?.settings.school_name || "VidyaSetu Public Academy",
+          extraNote: `Bus: ${driverModal.bus_number || ""} (${driverModal.route_name || ""})`,
+        });
+      }
+      setDriverModal(null);
+    }
   };
 
   const handleSaveSupportStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supportModal) return;
+    const isNew = !supportModal.id;
     const res = await runAction(
       "UPSERT_SUPPORT_STAFF",
       supportModal as Record<string, unknown>,
       { silentToast: `Saved support staff ${supportModal.full_name}` }
     );
-    if (res) setSupportModal(null);
+    if (res) {
+      if (isNew && supportModal.has_smartphone) {
+        setSharePayload({
+          role: "support_staff",
+          recipientName: String(supportModal.full_name || "Staff"),
+          mobile: String(supportModal.mobile || ""),
+          secretLabel: "4-Digit PIN",
+          secretValue: String(supportModal.pin || "4321"),
+          schoolName:
+            snapshot?.settings.school_name || "VidyaSetu Public Academy",
+          extraNote: `Designation: ${supportModal.designation || "Support Staff"}`,
+        });
+      }
+      setSupportModal(null);
+    }
   };
 
   const handleOverrideTeacherAttendance = async (
@@ -482,46 +535,62 @@ export function AdminTeachersPayrollTab() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          generateStaffIDCardPDF(snapshot!.settings, {
-                            fullName: t.full_name,
-                            role: "TEACHER",
-                            code: t.employee_code,
-                            assignmentLabel: `Assigned Class: ${t.assigned_class_name || "Subject Teacher"}`,
-                            mobile: t.mobile,
-                            extraLine: `Specialty: ${t.subject_specialty}`,
-                            photoBase64: t.photo_base64,
-                          })
-                        }
-                        className="flex-1 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <IdCard className="w-3.5 h-3.5" />
-                        ID Card PDF
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTeacherModal(t)}
-                        className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(
-                            "SOFT_DELETE",
-                            { table: "teachers", id: t.id },
-                            { silentToast: `Moved ${t.full_name} to Trash` }
-                          )
-                        }
-                        className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
-                        title="Move to Trash"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            generateStaffIDCardPDF(snapshot!.settings, {
+                              fullName: t.full_name,
+                              role: "TEACHER",
+                              code: t.employee_code,
+                              assignmentLabel: `Assigned Class: ${t.assigned_class_name || "Subject Teacher"}`,
+                              mobile: t.mobile,
+                              extraLine: `Specialty: ${t.subject_specialty}`,
+                              photoBase64: t.photo_base64,
+                            })
+                          }
+                          className="flex-1 min-h-[40px] py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <IdCard className="w-3.5 h-3.5" />
+                          ID Card PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTeacherModal(t)}
+                          className="min-h-[40px] px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            runAction(
+                              "SOFT_DELETE",
+                              { table: "teachers", id: t.id },
+                              { silentToast: `Moved ${t.full_name} to Trash` }
+                            )
+                          }
+                          className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer flex items-center justify-center"
+                          title="Move to Trash"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <ShareLoginButtons
+                        compact
+                        payload={{
+                          role: "teacher",
+                          recipientName: t.full_name,
+                          mobile: t.mobile,
+                          secretLabel: "4-Digit PIN",
+                          secretValue: t.pin,
+                          schoolName:
+                            snapshot?.settings.school_name ||
+                            "VidyaSetu Public Academy",
+                          extraNote: `Assigned Class: ${t.assigned_class_name || "Subject Teacher"}`,
+                        }}
+                      />
                     </div>
                   </div>
                 ))}
@@ -581,49 +650,65 @@ export function AdminTeachersPayrollTab() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          generateStaffIDCardPDF(snapshot!.settings, {
-                            fullName: b.driver_name,
-                            role: "BUS DRIVER",
-                            code: b.bus_number,
-                            assignmentLabel: `Bus Route: ${b.route_name}`,
-                            mobile: b.driver_mobile,
-                            extraLine: `Stops: ${b.stops.slice(0, 3).join(", ")}`,
-                            photoBase64: b.driver_photo_base64,
-                          })
-                        }
-                        className="flex-1 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <IdCard className="w-3.5 h-3.5" />
-                        ID Card PDF
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDriverModal(b);
-                          setDriverStopsInput(b.stops.join(", "));
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            generateStaffIDCardPDF(snapshot!.settings, {
+                              fullName: b.driver_name,
+                              role: "BUS DRIVER",
+                              code: b.bus_number,
+                              assignmentLabel: `Bus Route: ${b.route_name}`,
+                              mobile: b.driver_mobile,
+                              extraLine: `Stops: ${b.stops.slice(0, 3).join(", ")}`,
+                              photoBase64: b.driver_photo_base64,
+                            })
+                          }
+                          className="flex-1 min-h-[40px] py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <IdCard className="w-3.5 h-3.5" />
+                          ID Card PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDriverModal(b);
+                            setDriverStopsInput(b.stops.join(", "));
+                          }}
+                          className="min-h-[40px] px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            runAction(
+                              "SOFT_DELETE",
+                              { table: "buses", id: b.id },
+                              { silentToast: `Moved ${b.bus_number} to Trash` }
+                            )
+                          }
+                          className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer flex items-center justify-center"
+                          title="Move to Trash"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <ShareLoginButtons
+                        compact
+                        payload={{
+                          role: "driver",
+                          recipientName: b.driver_name,
+                          mobile: b.driver_mobile,
+                          secretLabel: "4-Digit Driver PIN",
+                          secretValue: b.driver_pin,
+                          schoolName:
+                            snapshot?.settings.school_name ||
+                            "VidyaSetu Public Academy",
+                          extraNote: `Bus: ${b.bus_number} (${b.route_name})`,
                         }}
-                        className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(
-                            "SOFT_DELETE",
-                            { table: "buses", id: b.id },
-                            { silentToast: `Moved ${b.bus_number} to Trash` }
-                          )
-                        }
-                        className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
-                        title="Move to Trash"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      />
                     </div>
                   </div>
                 ))}
@@ -738,48 +823,66 @@ export function AdminTeachersPayrollTab() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            generateStaffIDCardPDF(snapshot!.settings, {
-                              fullName: st.full_name,
-                              role: "TEACHER",
-                              code: st.employee_code,
-                              assignmentLabel: `Designation: ${st.designation}`,
-                              mobile: st.mobile,
-                              extraLine: st.has_smartphone
-                                ? "Smart Gate QR Login Enabled"
-                                : "Campus Support Staff",
-                              photoBase64: st.photo_base64,
-                            })
-                          }
-                          className="flex-1 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <IdCard className="w-3.5 h-3.5" />
-                          ID Card PDF
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSupportModal(st)}
-                          className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runAction(
-                              "SOFT_DELETE",
-                              { table: "support_staff", id: st.id },
-                              { silentToast: `Moved ${st.full_name} to Trash` }
-                            )
-                          }
-                          className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
-                          title="Move to Trash"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              generateStaffIDCardPDF(snapshot!.settings, {
+                                fullName: st.full_name,
+                                role: "TEACHER",
+                                code: st.employee_code,
+                                assignmentLabel: `Designation: ${st.designation}`,
+                                mobile: st.mobile,
+                                extraLine: st.has_smartphone
+                                  ? "Smart Gate QR Login Enabled"
+                                  : "Campus Support Staff",
+                                photoBase64: st.photo_base64,
+                              })
+                            }
+                            className="flex-1 min-h-[40px] py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <IdCard className="w-3.5 h-3.5" />
+                            ID Card PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSupportModal(st)}
+                            className="min-h-[40px] px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(
+                                "SOFT_DELETE",
+                                { table: "support_staff", id: st.id },
+                                { silentToast: `Moved ${st.full_name} to Trash` }
+                              )
+                            }
+                            className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer flex items-center justify-center"
+                            title="Move to Trash"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <ShareLoginButtons
+                          compact
+                          payload={{
+                            role: "support_staff",
+                            recipientName: st.full_name,
+                            mobile: st.mobile,
+                            secretLabel: "4-Digit PIN",
+                            secretValue: st.pin,
+                            schoolName:
+                              snapshot?.settings.school_name ||
+                              "VidyaSetu Public Academy",
+                            extraNote: st.has_smartphone
+                              ? `Designation: ${st.designation}`
+                              : `Designation: ${st.designation} (Enable Smartphone toggle in Edit to activate login)`,
+                          }}
+                        />
                       </div>
                     </div>
                   );
@@ -1688,6 +1791,11 @@ export function AdminTeachersPayrollTab() {
           </button>
         </div>
       </GlassModal>
+
+      <ShareLoginModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+      />
     </div>
   );
 }

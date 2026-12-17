@@ -591,7 +591,7 @@ export function SchoolAdminPortal() {
               },
               {
                 silentToast:
-                  "Payment proof submitted! Super Admin will approve & activate shortly.",
+                  "Payment proof submitted! Plan activation will unlock shortly.",
               }
             );
             return Boolean(res);
