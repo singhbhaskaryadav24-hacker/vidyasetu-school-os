@@ -1,5 +1,45 @@
-import { SchoolDatabaseSnapshot } from "@/types/school";
+import { randomUUID } from "crypto";
+import { SchoolClass, SchoolDatabaseSnapshot } from "@/types/school";
 import { getTodayISO } from "./geo";
+
+export const DEFAULT_SCHOOL_ID = "11111111-1111-1111-1111-111111111111";
+
+export function buildDefaultClassesForSchool(schoolId: string): SchoolClass[] {
+  const now = new Date().toISOString();
+  const base: Array<{ name: string; sort_order: number; fee: number; subjects: string[] }> = [
+    { name: "Nursery", sort_order: 1, fee: 1200, subjects: ["English Phonics", "Number Magic", "Rhymes & Story", "Drawing & Craft"] },
+    { name: "LKG", sort_order: 2, fee: 1350, subjects: ["English", "Mathematics", "Hindi", "Picture GK", "Art"] },
+    { name: "UKG", sort_order: 3, fee: 1450, subjects: ["English", "Mathematics", "Hindi", "EVS", "Drawing"] },
+    { name: "Class 1", sort_order: 4, fee: 1600, subjects: ["English", "Mathematics", "Hindi", "EVS", "Computer"] },
+    { name: "Class 2", sort_order: 5, fee: 1650, subjects: ["English", "Mathematics", "Hindi", "EVS", "Computer"] },
+    { name: "Class 3", sort_order: 6, fee: 1750, subjects: ["English", "Mathematics", "Hindi", "Science", "Social Studies"] },
+    { name: "Class 4", sort_order: 7, fee: 1850, subjects: ["English", "Mathematics", "Hindi", "Science", "Social Studies"] },
+    { name: "Class 5", sort_order: 8, fee: 1950, subjects: ["English", "Mathematics", "Hindi", "Science", "Social Studies"] },
+    { name: "Class 6", sort_order: 9, fee: 2200, subjects: ["English", "Mathematics", "Hindi", "Science", "Social Science"] },
+    { name: "Class 7", sort_order: 10, fee: 2350, subjects: ["English", "Mathematics", "Hindi", "Science", "Social Science"] },
+    { name: "Class 8", sort_order: 11, fee: 2500, subjects: ["English", "Mathematics", "Hindi", "Science", "Social Science"] },
+    { name: "Class 9", sort_order: 12, fee: 2800, subjects: ["English", "Mathematics", "Hindi", "Science", "Social Science"] },
+    { name: "Class 10", sort_order: 13, fee: 3000, subjects: ["English", "Mathematics", "Hindi", "Science", "Social Science"] },
+    { name: "Class 11", sort_order: 14, fee: 3400, subjects: ["English Core", "Mathematics", "Physics", "Chemistry", "Computer Science"] },
+    { name: "Class 11 (Science)", sort_order: 15, fee: 3500, subjects: ["English Core", "Physics", "Chemistry", "Mathematics", "Biology"] },
+    { name: "Class 11 (Commerce)", sort_order: 16, fee: 3300, subjects: ["English Core", "Accountancy", "Business Studies", "Economics", "Mathematics"] },
+    { name: "Class 11 (Arts)", sort_order: 17, fee: 3200, subjects: ["English Core", "History", "Political Science", "Geography", "Economics"] },
+    { name: "Class 12", sort_order: 18, fee: 3600, subjects: ["English Core", "Mathematics", "Physics", "Chemistry", "Computer Science"] },
+    { name: "Class 12 (Science)", sort_order: 19, fee: 3700, subjects: ["English Core", "Physics", "Chemistry", "Mathematics", "Biology"] },
+    { name: "Class 12 (Commerce)", sort_order: 20, fee: 3500, subjects: ["English Core", "Accountancy", "Business Studies", "Economics", "Mathematics"] },
+    { name: "Class 12 (Arts)", sort_order: 21, fee: 3400, subjects: ["English Core", "History", "Political Science", "Geography", "Economics"] },
+  ];
+  return base.map((b) => ({
+    id: randomUUID(),
+    school_id: schoolId,
+    name: b.name,
+    sort_order: b.sort_order,
+    monthly_tuition_fee: b.fee,
+    subjects: b.subjects,
+    is_deleted: false,
+    created_at: now,
+  }));
+}
 
 export function createInitialSeedSnapshot(): SchoolDatabaseSnapshot {
   const today = getTodayISO();
@@ -10,8 +50,11 @@ export function createInitialSeedSnapshot(): SchoolDatabaseSnapshot {
 
   return {
     mode: "local-demo",
+    activeSchoolId: DEFAULT_SCHOOL_ID,
+    multiTenantReady: true,
     settings: {
-      id: "11111111-1111-1111-1111-111111111111",
+      id: DEFAULT_SCHOOL_ID,
+      slug: "vidyasetu-public-academy",
       school_name: "VidyaSetu Public Academy",
       tagline: "Empowering Young Minds for Tomorrow",
       address: "Sector 14, Knowledge Park, Lucknow, Uttar Pradesh - 226024",

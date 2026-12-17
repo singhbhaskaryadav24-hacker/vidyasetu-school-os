@@ -135,16 +135,23 @@ function getConfigForRole(role: UserRole): RoleCardConfig {
 }
 
 export function LoginGateway({ lockedRole }: { lockedRole?: UserRole }) {
-  const { snapshot, login } = useSchool();
+  const { snapshot, schoolSlugParam, login } = useSchool();
+  const isCustomSchool = Boolean(
+    schoolSlugParam &&
+      snapshot?.settings.slug &&
+      snapshot.settings.slug.toLowerCase() !== "vidyasetu-public-academy"
+  );
   const initialConfig = getConfigForRole(lockedRole || "school_admin");
   const [selectedRole, setSelectedRole] = useState<UserRole>(
     lockedRole || "school_admin"
   );
   const [identifier, setIdentifier] = useState(
-    lockedRole === "super_admin" ? "" : initialConfig.demoId
+    lockedRole === "super_admin" || isCustomSchool ? "" : initialConfig.demoId
   );
   const [secret, setSecret] = useState(
-    lockedRole === "super_admin" ? "" : initialConfig.demoSecret
+    lockedRole === "super_admin" || isCustomSchool
+      ? ""
+      : initialConfig.demoSecret
   );
   const [submitting, setSubmitting] = useState(false);
 
@@ -152,10 +159,14 @@ export function LoginGateway({ lockedRole }: { lockedRole?: UserRole }) {
     if (lockedRole) {
       const cfg = getConfigForRole(lockedRole);
       setSelectedRole(lockedRole);
-      setIdentifier(lockedRole === "super_admin" ? "" : cfg.demoId);
-      setSecret(lockedRole === "super_admin" ? "" : cfg.demoSecret);
+      setIdentifier(
+        lockedRole === "super_admin" || isCustomSchool ? "" : cfg.demoId
+      );
+      setSecret(
+        lockedRole === "super_admin" || isCustomSchool ? "" : cfg.demoSecret
+      );
     }
-  }, [lockedRole]);
+  }, [lockedRole, isCustomSchool]);
 
   const activeConfig = getConfigForRole(lockedRole || selectedRole);
 
@@ -188,9 +199,17 @@ export function LoginGateway({ lockedRole }: { lockedRole?: UserRole }) {
         >
           {/* App-Like Header Card */}
           <div className="glass-card p-4 sm:p-5 flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-emerald-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20 shrink-0">
-              <GraduationCap className="w-6 h-6" />
-            </div>
+            {snapshot?.settings.logo_url ? (
+              <img
+                src={snapshot.settings.logo_url}
+                alt={schoolName}
+                className="w-12 h-12 rounded-2xl object-cover border border-indigo-200 shadow-sm shrink-0 bg-white"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-emerald-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20 shrink-0">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+            )}
             <div className="min-w-0">
               <p className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
                 {schoolName}
@@ -256,7 +275,7 @@ export function LoginGateway({ lockedRole }: { lockedRole?: UserRole }) {
               </button>
             </form>
 
-            {lockedRole !== "super_admin" && (
+            {lockedRole !== "super_admin" && !isCustomSchool && (
               <div className="p-3.5 rounded-2xl bg-indigo-50/80 border border-indigo-200/70 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold text-indigo-900">
@@ -301,9 +320,17 @@ export function LoginGateway({ lockedRole }: { lockedRole?: UserRole }) {
             </div>
 
             <div className="flex items-center gap-3.5 sm:gap-4">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-emerald-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 shrink-0">
-                <GraduationCap className="w-7 h-7 sm:w-8 sm:h-8" />
-              </div>
+              {snapshot?.settings.logo_url ? (
+                <img
+                  src={snapshot.settings.logo_url}
+                  alt={schoolName}
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-indigo-200 shadow-md shrink-0 bg-white"
+                />
+              ) : (
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-emerald-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 shrink-0">
+                  <GraduationCap className="w-7 h-7 sm:w-8 sm:h-8" />
+                </div>
+              )}
               <div className="min-w-0">
                 <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight truncate">
                   {schoolName}

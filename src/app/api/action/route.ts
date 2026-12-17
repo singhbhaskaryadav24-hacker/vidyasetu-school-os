@@ -1,10 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import {
+  ensureLocalMultiStore,
   getActiveSupabaseClient,
-  getLocalMutator,
-  getSnapshot,
+  getAllSchoolSettings,
+  getLocalMutator as fetchLocalMutator,
+  getSnapshot as fetchSnapshot,
+  isMultiTenantSchemaReady,
+  sanitizeSettings,
+  slugifySchoolName,
 } from "@/lib/serverStore";
+import {
+  buildDefaultClassesForSchool,
+  createInitialSeedSnapshot,
+  DEFAULT_SCHOOL_ID,
+} from "@/lib/seedData";
 import {
   addDaysISO,
   addMonthsISO,
@@ -14,6 +24,7 @@ import {
   getTodayISO,
 } from "@/lib/geo";
 import {
+  AuthSession,
   Bus,
   DriverAttendance,
   DriverSalary,
@@ -28,6 +39,7 @@ import {
   SAAS_PLANS,
   SaaSPaymentRequest,
   SchoolClass,
+  SchoolSettings,
   Student,
   SupportStaff,
   SupportStaffAttendance,
@@ -91,6 +103,16 @@ type SoftDeleteTable =
   | "homework"
   | "classes";
 
+function parseCookieSession(req: NextRequest): AuthSession | null {
+  try {
+    const raw = req.cookies.get("vidyasetu_pwa_session")?.value;
+    if (!raw) return null;
+    return JSON.parse(decodeURIComponent(raw)) as AuthSession;
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
@@ -98,8 +120,205 @@ export async function POST(req: NextRequest) {
       payload?: Record<string, unknown>;
     };
     const { action, payload = {} } = body;
-    const sb = await getActiveSupabaseClient();
+    const cookieSession = parseCookieSession(req);
+    const headerSchoolId = req.headers.get("x-school-id")?.trim();
+    const isSuperAdmin = cookieSession?.role === "super_admin";
+
+    // Strict tenant isolation: school roles are ALWAYS locked to their own session schoolId.
+    const schoolId = isSuperAdmin
+      ? String(
+          payload.target_school_id ||
+            headerSchoolId ||
+            cookieSession?.schoolId ||
+            DEFAULT_SCHOOL_ID
+        )
+      : cookieSession?.schoolId || headerSchoolId || DEFAULT_SCHOOL_ID;
+
+    const sb = await getActiveSupabaseClient(schoolId);
+    const mtReady = sb ? await isMultiTenantSchemaReady(sb) : false;
+    const getSnapshot = () =>
+      fetchSnapshot({ schoolId, authenticated: true });
+    const getLocalMutator = () => fetchLocalMutator(schoolId);
+    const withSchool = <T extends object>(row: T): T & { school_id?: string } =>
+      mtReady ? { ...row, school_id: schoolId } : row;
+    const withSchoolArray = <T extends object>(
+      rows: T[]
+    ): Array<T & { school_id?: string }> =>
+      mtReady ? rows.map((r) => ({ ...r, school_id: schoolId })) : rows;
+    const eqSchool = <T extends { eq: (col: string, val: unknown) => T }>(
+      q: T
+    ): T => (mtReady ? q.eq("school_id", schoolId) : q);
     const now = new Date().toISOString();
+
+    if (action === "CREATE_SCHOOL") {
+      if (!isSuperAdmin) {
+        return NextResponse.json(
+          { error: "Only Platform Owner HQ can create new schools." },
+          { status: 403 }
+        );
+      }
+      const schoolName = String(payload.school_name || "").trim();
+      const adminId = String(payload.admin_id || "").trim();
+      const adminPassword = String(payload.admin_password || "").trim();
+      const upiId = String(payload.upi_id || "").trim();
+      if (!schoolName || !adminId || !adminPassword || !upiId) {
+        return NextResponse.json(
+          {
+            error:
+              "School Name, UPI ID, Admin ID, and Admin Password are required.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const existingSchools = await getAllSchoolSettings(sb);
+      const baseSlug = slugifySchoolName(
+        String(payload.slug || schoolName)
+      );
+      let uniqueSlug = baseSlug;
+      let suffix = 2;
+      while (
+        existingSchools.some(
+          (s) => s.slug.toLowerCase() === uniqueSlug.toLowerCase()
+        )
+      ) {
+        uniqueSlug = `${baseSlug}-${suffix}`;
+        suffix += 1;
+      }
+
+      const ownerBase = existingSchools[0] || createInitialSeedSnapshot().settings;
+      const newSchoolId = randomUUID();
+      const today = getTodayISO();
+      const planTier = (payload.plan_tier as PlanTier) || "free_trial";
+      const planCycle =
+        (payload.plan_billing_cycle as
+          | "trial"
+          | "complimentary"
+          | "monthly"
+          | "yearly") || (planTier === "free_trial" ? "trial" : "monthly");
+      const newSettings: SchoolSettings = {
+        id: newSchoolId,
+        slug: uniqueSlug,
+        school_name: schoolName,
+        tagline: String(
+          payload.tagline || "Empowering Young Minds for Tomorrow"
+        ).trim(),
+        address: String(payload.address || "").trim(),
+        phone: String(payload.phone || "").trim(),
+        email: String(payload.email || "").trim(),
+        logo_url: String(payload.logo_url || "").trim(),
+        upi_id: upiId,
+        upi_qr_url: String(payload.upi_qr_url || "").trim(),
+        campus_lat: Number(payload.campus_lat ?? 26.8467),
+        campus_lng: Number(payload.campus_lng ?? 80.9462),
+        geofence_radius_m: Number(payload.geofence_radius_m ?? 50),
+        gate_qr_token: `GATE-${uniqueSlug.slice(0, 12).toUpperCase()}-${randomUUID()
+          .slice(0, 6)
+          .toUpperCase()}`,
+        school_start_time: String(payload.school_start_time || "08:00"),
+        academic_year: String(payload.academic_year || "2026-27"),
+        super_admin_email: ownerBase.super_admin_email,
+        super_admin_password: ownerBase.super_admin_password,
+        admin_id: adminId,
+        admin_password: adminPassword,
+        guide_video_admin: String(payload.guide_video_admin || ""),
+        guide_video_teacher: String(payload.guide_video_teacher || ""),
+        guide_video_parent: String(payload.guide_video_parent || ""),
+        guide_video_driver: String(payload.guide_video_driver || ""),
+        saas_upi_id: ownerBase.saas_upi_id,
+        saas_payee_name: ownerBase.saas_payee_name,
+        plan_tier: planTier,
+        plan_billing_cycle: planCycle,
+        plan_amount: Number(payload.plan_amount ?? 0),
+        max_student_limit: Number(payload.max_student_limit ?? 500),
+        plan_expiry_date: String(
+          payload.plan_expiry_date || addDaysISO(today, 30)
+        ),
+        updated_at: now,
+      };
+
+      const defaultClasses = buildDefaultClassesForSchool(newSchoolId);
+      const defaultExams: Exam[] = [
+        {
+          id: randomUUID(),
+          exam_name: "Half Yearly",
+          academic_year: newSettings.academic_year,
+          max_marks_per_subject: 100,
+          is_published: true,
+          is_deleted: false,
+          created_at: now,
+        },
+        {
+          id: randomUUID(),
+          exam_name: "Unit Test 1",
+          academic_year: newSettings.academic_year,
+          max_marks_per_subject: 100,
+          is_published: true,
+          is_deleted: false,
+          created_at: now,
+        },
+      ];
+
+      if (sb) {
+        if (!mtReady) {
+          return NextResponse.json(
+            {
+              error:
+                "Supabase Multi-Tenant migration required first: please run the updated supabase_schema.sql in your Supabase SQL Editor.",
+            },
+            { status: 400 }
+          );
+        }
+        const rootSb = await getActiveSupabaseClient();
+        if (!rootSb) {
+          throw new Error("Supabase unavailable.");
+        }
+        const { error: schoolErr } = await rootSb
+          .from("school_settings")
+          .insert(newSettings);
+        if (schoolErr) throw schoolErr;
+
+        await rootSb
+          .from("classes")
+          .insert(defaultClasses.map((c) => ({ ...c, school_id: newSchoolId })));
+        await rootSb
+          .from("exams")
+          .insert(defaultExams.map((ex) => ({ ...ex, school_id: newSchoolId })));
+      } else {
+        const multi = ensureLocalMultiStore();
+        const seedSnap = createInitialSeedSnapshot();
+        multi.tenants[newSchoolId] = {
+          ...seedSnap,
+          activeSchoolId: newSchoolId,
+          settings: newSettings,
+          saas_payment_requests: [],
+          classes: defaultClasses,
+          teachers: [],
+          teacher_attendance: [],
+          teacher_salaries: [],
+          buses: [],
+          driver_attendance: [],
+          driver_salaries: [],
+          support_staff: [],
+          support_staff_attendance: [],
+          support_staff_salaries: [],
+          bus_locations: [],
+          students: [],
+          student_attendance: [],
+          fee_payments: [],
+          homework: [],
+          exams: defaultExams,
+          exam_marks: [],
+          notices: [],
+        };
+        fetchLocalMutator(newSchoolId).commit();
+      }
+
+      return NextResponse.json({
+        ok: true,
+        school: sanitizeSettings(newSettings),
+      });
+    }
 
     if (action === "UPDATE_SETTINGS") {
       const current = await getSnapshot();
@@ -107,6 +326,10 @@ export async function POST(req: NextRequest) {
         ...payload,
         updated_at: now,
       };
+      delete updates.target_school_id;
+      if (updates.slug) {
+        updates.slug = slugifySchoolName(String(updates.slug));
+      }
       if (updates.super_admin_password === "••••••••" || !updates.super_admin_password) {
         delete updates.super_admin_password;
       }
@@ -150,7 +373,9 @@ export async function POST(req: NextRequest) {
       };
 
       if (sb) {
-        const { error } = await sb.from("classes").upsert(record, { onConflict: "id" });
+        const { error } = await sb.from("classes").upsert(withSchool(record), {
+          onConflict: mtReady ? "school_id,name" : "id",
+        });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -198,7 +423,7 @@ export async function POST(req: NextRequest) {
       };
 
       if (sb) {
-        const { error } = await sb.from("teachers").upsert(record, { onConflict: "id" });
+        const { error } = await sb.from("teachers").upsert(withSchool(record), { onConflict: "id" });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -301,7 +526,7 @@ export async function POST(req: NextRequest) {
       if (sb) {
         const { error } = await sb
           .from("teacher_attendance")
-          .upsert(record, { onConflict: "teacher_id,attendance_date" });
+          .upsert(withSchool(record), { onConflict: "teacher_id,attendance_date" });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -404,7 +629,7 @@ export async function POST(req: NextRequest) {
       if (sb) {
         const { error } = await sb
           .from("driver_attendance")
-          .upsert(record, { onConflict: "bus_id,attendance_date" });
+          .upsert(withSchool(record), { onConflict: "bus_id,attendance_date" });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -452,7 +677,7 @@ export async function POST(req: NextRequest) {
       if (sb) {
         const { error } = await sb
           .from("support_staff")
-          .upsert(record, { onConflict: "id" });
+          .upsert(withSchool(record), { onConflict: "id" });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -556,7 +781,7 @@ export async function POST(req: NextRequest) {
       if (sb) {
         const { error } = await sb
           .from("support_staff_attendance")
-          .upsert(record, { onConflict: "staff_id,attendance_date" });
+          .upsert(withSchool(record), { onConflict: "staff_id,attendance_date" });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -679,19 +904,19 @@ export async function POST(req: NextRequest) {
         if (generatedTeachers.length > 0) {
           const { error } = await sb
             .from("teacher_salaries")
-            .upsert(generatedTeachers, { onConflict: "teacher_id,month_year" });
+            .upsert(withSchoolArray(generatedTeachers), { onConflict: "teacher_id,month_year" });
           if (error) throw error;
         }
         if (generatedDrivers.length > 0) {
           const { error } = await sb
             .from("driver_salaries")
-            .upsert(generatedDrivers, { onConflict: "bus_id,month_year" });
+            .upsert(withSchoolArray(generatedDrivers), { onConflict: "bus_id,month_year" });
           if (error) throw error;
         }
         if (generatedSupport.length > 0) {
           const { error } = await sb
             .from("support_staff_salaries")
-            .upsert(generatedSupport, { onConflict: "staff_id,month_year" });
+            .upsert(withSchoolArray(generatedSupport), { onConflict: "staff_id,month_year" });
           if (error) throw error;
         }
       } else {
@@ -747,15 +972,17 @@ export async function POST(req: NextRequest) {
           : "teacher_salaries";
 
       if (sb) {
-        const { error } = await sb
-          .from(table)
-          .update({
-            payment_status: "Paid",
-            payment_mode: paymentMode,
-            utr_reference: utrReference,
-            paid_at: now,
-          })
-          .eq("id", salaryId);
+        const { error } = await eqSchool(
+          sb
+            .from(table)
+            .update({
+              payment_status: "Paid",
+              payment_mode: paymentMode,
+              utr_reference: utrReference,
+              paid_at: now,
+            })
+            .eq("id", salaryId)
+        );
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -797,10 +1024,12 @@ export async function POST(req: NextRequest) {
             : staffType === "support_staff"
             ? { staff_confirmed: true, confirmed_at: now }
             : { teacher_confirmed: true, confirmed_at: now };
-        const { error } = await sb
-          .from(table)
-          .update(updateField)
-          .eq("id", salaryId);
+        const { error } = await eqSchool(
+          sb
+            .from(table)
+            .update(updateField)
+            .eq("id", salaryId)
+        );
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -871,17 +1100,17 @@ export async function POST(req: NextRequest) {
       };
 
       if (sb) {
-        const { error } = await sb.from("buses").upsert(record, { onConflict: "id" });
+        const { error } = await sb.from("buses").upsert(withSchool(record), { onConflict: "id" });
         if (error) throw error;
         await sb.from("bus_locations").upsert(
-          {
+          withSchool({
             bus_id: id,
             latitude: snapshot.settings.campus_lat,
             longitude: snapshot.settings.campus_lng,
             speed_kmh: 0,
             trip_status: record.is_trip_active ? "Active" : "Idle",
             updated_at: now,
-          },
+          }),
           { onConflict: "bus_id" }
         );
       } else {
@@ -954,26 +1183,28 @@ export async function POST(req: NextRequest) {
       }
 
       if (sb) {
-        await sb
-          .from("buses")
-          .update({ is_trip_active: isActive })
-          .eq("id", busId);
+        await eqSchool(
+          sb
+            .from("buses")
+            .update({ is_trip_active: isActive })
+            .eq("id", busId)
+        );
         const { error } = await sb.from("bus_locations").upsert(
-          {
+          withSchool({
             bus_id: busId,
             latitude: lat,
             longitude: lng,
             speed_kmh: isActive ? speedKmh : 0,
             trip_status: tripStatus,
             updated_at: now,
-          },
+          }),
           { onConflict: "bus_id" }
         );
         if (error) throw error;
         if (autoDriverAtt) {
           const { error: attErr } = await sb
             .from("driver_attendance")
-            .upsert(autoDriverAtt, { onConflict: "bus_id,attendance_date" });
+            .upsert(withSchool(autoDriverAtt), { onConflict: "bus_id,attendance_date" });
           if (attErr) throw attErr;
         }
       } else {
@@ -1075,7 +1306,7 @@ export async function POST(req: NextRequest) {
       };
 
       if (sb) {
-        const { error } = await sb.from("students").upsert(record, { onConflict: "id" });
+        const { error } = await sb.from("students").upsert(withSchool(record), { onConflict: "id" });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1150,7 +1381,7 @@ export async function POST(req: NextRequest) {
       }
 
       if (sb) {
-        const { error } = await sb.from("students").insert(newStudents);
+        const { error } = await sb.from("students").insert(withSchoolArray(newStudents));
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1169,10 +1400,12 @@ export async function POST(req: NextRequest) {
       let updatedCount = 0;
       if (sb) {
         for (const item of updates) {
-          const { error } = await sb
-            .from("students")
-            .update({ photo_base64: item.photo_base64 })
-            .eq("id", item.id);
+          const { error } = await eqSchool(
+            sb
+              .from("students")
+              .update({ photo_base64: item.photo_base64 })
+              .eq("id", item.id)
+          );
           if (!error) updatedCount += 1;
         }
       } else {
@@ -1228,10 +1461,12 @@ export async function POST(req: NextRequest) {
           .update({ academic_year: newAcademicYear, updated_at: now })
           .eq("id", snapshot.settings.id);
         for (const u of promotedUpdates) {
-          await sb
-            .from("students")
-            .update({ class_name: u.class_name, class_id: u.class_id })
-            .eq("id", u.id);
+          await eqSchool(
+            sb
+              .from("students")
+              .update({ class_name: u.class_name, class_id: u.class_id })
+              .eq("id", u.id)
+          );
         }
       } else {
         const { store, commit } = getLocalMutator();
@@ -1275,7 +1510,7 @@ export async function POST(req: NextRequest) {
       if (sb) {
         const { error } = await sb
           .from("student_attendance")
-          .upsert(records, { onConflict: "student_id,attendance_date" });
+          .upsert(withSchoolArray(records), { onConflict: "student_id,attendance_date" });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1339,7 +1574,7 @@ export async function POST(req: NextRequest) {
       };
 
       if (sb) {
-        const { error } = await sb.from("fee_payments").insert(record);
+        const { error } = await sb.from("fee_payments").insert(withSchool(record));
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1353,14 +1588,16 @@ export async function POST(req: NextRequest) {
       const paymentId = String(payload.payment_id || "");
       const status = (payload.status as "Approved" | "Rejected") || "Approved";
       if (sb) {
-        const { error } = await sb
-          .from("fee_payments")
-          .update({
-            verification_status: status,
-            collected_by:
-              status === "Approved" ? "Verified by Office Clerk" : "Rejected by Office",
-          })
-          .eq("id", paymentId);
+        const { error } = await eqSchool(
+          sb
+            .from("fee_payments")
+            .update({
+              verification_status: status,
+              collected_by:
+                status === "Approved" ? "Verified by Office Clerk" : "Rejected by Office",
+            })
+            .eq("id", paymentId)
+        );
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1391,7 +1628,7 @@ export async function POST(req: NextRequest) {
       };
 
       if (sb) {
-        const { error } = await sb.from("homework").insert(record);
+        const { error } = await sb.from("homework").insert(withSchool(record));
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1412,7 +1649,7 @@ export async function POST(req: NextRequest) {
         created_at: now,
       };
       if (sb) {
-        const { error } = await sb.from("exams").insert(record);
+        const { error } = await sb.from("exams").insert(withSchool(record));
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1460,7 +1697,7 @@ export async function POST(req: NextRequest) {
       if (sb) {
         const { error } = await sb
           .from("exam_marks")
-          .upsert(record, { onConflict: "exam_id,student_id" });
+          .upsert(withSchool(record), { onConflict: "exam_id,student_id" });
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1487,7 +1724,7 @@ export async function POST(req: NextRequest) {
         created_at: now,
       };
       if (sb) {
-        const { error } = await sb.from("notices").insert(record);
+        const { error } = await sb.from("notices").insert(withSchool(record));
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1515,10 +1752,12 @@ export async function POST(req: NextRequest) {
       }
       const isDeleted = action === "SOFT_DELETE";
       if (sb) {
-        const { error } = await sb
-          .from(table)
-          .update({ is_deleted: isDeleted })
-          .eq("id", id);
+        const { error } = await eqSchool(
+          sb
+            .from(table)
+            .update({ is_deleted: isDeleted })
+            .eq("id", id)
+        );
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1567,7 +1806,7 @@ export async function POST(req: NextRequest) {
       if (sb) {
         const { error } = await sb
           .from("saas_payment_requests")
-          .insert(reqRecord);
+          .insert(withSchool(reqRecord));
         if (error) throw error;
       } else {
         const { store, commit } = getLocalMutator();
@@ -1589,10 +1828,12 @@ export async function POST(req: NextRequest) {
 
       if (action === "REJECT_SAAS_PAYMENT") {
         if (sb) {
-          const { error } = await sb
-            .from("saas_payment_requests")
-            .update({ status: "Rejected" })
-            .eq("id", requestId);
+          const { error } = await eqSchool(
+            sb
+              .from("saas_payment_requests")
+              .update({ status: "Rejected" })
+              .eq("id", requestId)
+          );
           if (error) throw error;
         } else {
           const { store, commit } = getLocalMutator();
@@ -1623,10 +1864,12 @@ export async function POST(req: NextRequest) {
       };
 
       if (sb) {
-        await sb
-          .from("saas_payment_requests")
-          .update({ status: "Approved", approved_at: now })
-          .eq("id", requestId);
+        await eqSchool(
+          sb
+            .from("saas_payment_requests")
+            .update({ status: "Approved", approved_at: now })
+            .eq("id", requestId)
+        );
         const { error } = await sb
           .from("school_settings")
           .update(settingsUpdates)

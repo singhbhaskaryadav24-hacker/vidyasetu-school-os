@@ -9,6 +9,9 @@ export type UserRole =
 export interface AuthSession {
   role: UserRole;
   userId: string;
+  schoolId: string;
+  schoolSlug?: string;
+  schoolName?: string;
   displayName: string;
   identifier: string; // email / adminId / mobile
   assignedClassName?: string;
@@ -19,6 +22,7 @@ export interface AuthSession {
 
 export interface SchoolSettings {
   id: string;
+  slug: string;
   school_name: string;
   tagline: string;
   address: string;
@@ -138,6 +142,7 @@ export interface SaaSPaymentRequest {
 
 export interface SchoolClass {
   id: string;
+  school_id?: string;
   name: string;
   sort_order: number;
   monthly_tuition_fee: number;
@@ -148,6 +153,7 @@ export interface SchoolClass {
 
 export interface Teacher {
   id: string;
+  school_id?: string;
   employee_code: string;
   full_name: string;
   mobile: string;
@@ -369,8 +375,37 @@ export interface Notice {
   created_at: string;
 }
 
+export interface SchoolSummary {
+  id: string;
+  slug: string;
+  school_name: string;
+  tagline: string;
+  address: string;
+  phone: string;
+  email: string;
+  logo_url: string;
+  upi_id: string;
+  upi_qr_url: string;
+  campus_lat: number;
+  campus_lng: number;
+  geofence_radius_m: number;
+  admin_id: string;
+  plan_tier: PlanTier;
+  plan_billing_cycle: "trial" | "complimentary" | "monthly" | "yearly";
+  plan_amount: number;
+  max_student_limit: number;
+  plan_expiry_date: string;
+  student_count: number;
+  teacher_count: number;
+  bus_count: number;
+  settings: SchoolSettings;
+}
+
 export interface SchoolDatabaseSnapshot {
   mode: "supabase" | "local-demo";
+  activeSchoolId?: string;
+  multiTenantReady?: boolean;
+  schools?: SchoolSummary[];
   settings: SchoolSettings;
   saas_payment_requests: SaaSPaymentRequest[];
   classes: SchoolClass[];

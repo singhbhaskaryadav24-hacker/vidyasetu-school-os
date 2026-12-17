@@ -18,7 +18,10 @@ interface SchoolContextValue {
   snapshot: SchoolDatabaseSnapshot | null;
   loading: boolean;
   session: AuthSession | null;
-  refreshData: (silent?: boolean) => Promise<void>;
+  schoolSlugParam: string;
+  activeSchoolId: string;
+  refreshData: (silent?: boolean, overrideSchoolId?: string) => Promise<void>;
+  switchManagedSchool: (schoolId: string) => Promise<void>;
   login: (
     role: UserRole,
     identifier: string,
@@ -36,6 +39,7 @@ interface SchoolContextValue {
 const SchoolContext = createContext<SchoolContextValue | null>(null);
 const SESSION_STORAGE_KEY = "vidyasetu_auth_session_v1";
 const SESSION_COOKIE_NAME = "vidyasetu_pwa_session";
+const MANAGED_SCHOOL_KEY = "vidyasetu_managed_school_id_v1";
 
 function writePersistentSession(nextSession: AuthSession | null) {
   try {
@@ -47,6 +51,7 @@ function writePersistentSession(nextSession: AuthSession | null) {
       )}; Max-Age=2592000; Path=/; SameSite=Lax`;
     } else {
       localStorage.removeItem(SESSION_STORAGE_KEY);
+      localStorage.removeItem(MANAGED_SCHOOL_KEY);
       document.cookie = `${SESSION_COOKIE_NAME}=; Max-Age=0; Path=/; SameSite=Lax`;
     }
   } catch {
@@ -71,44 +76,103 @@ function readPersistentSession(): AuthSession | null {
   return null;
 }
 
+function readSchoolSlugFromLocation(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get("school") || "").trim();
+  } catch {
+    return "";
+  }
+}
+
 export function SchoolProvider({ children }: { children: React.ReactNode }) {
   const [snapshot, setSnapshot] = useState<SchoolDatabaseSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [schoolSlugParam, setSchoolSlugParam] = useState("");
+  const [activeSchoolId, setActiveSchoolId] = useState("");
 
-  const refreshData = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const res = await fetch("/api/snapshot", { cache: "no-store" });
-      if (!res.ok) throw new Error("Failed to load school data");
-      const data = (await res.json()) as SchoolDatabaseSnapshot;
-      setSnapshot(data);
-    } catch (err) {
-      if (!silent) {
-        toast.error(
-          err instanceof Error ? err.message : "Could not connect to server"
-        );
+  const refreshData = useCallback(
+    async (silent = false, overrideSchoolId?: string) => {
+      if (!silent) setLoading(true);
+      try {
+        const slug = readSchoolSlugFromLocation();
+        setSchoolSlugParam(slug);
+
+        const storedSession = readPersistentSession();
+        let targetId = overrideSchoolId || "";
+        if (!targetId && storedSession?.role === "super_admin") {
+          targetId =
+            localStorage.getItem(MANAGED_SCHOOL_KEY) ||
+            storedSession.schoolId ||
+            "";
+        } else if (!targetId && storedSession?.schoolId) {
+          targetId = storedSession.schoolId;
+        }
+
+        const qs = new URLSearchParams();
+        if (targetId) qs.set("schoolId", targetId);
+        if (slug && !storedSession) qs.set("school", slug);
+
+        const url = `/api/snapshot${qs.toString() ? `?${qs.toString()}` : ""}`;
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error("Failed to load school data");
+        const data = (await res.json()) as SchoolDatabaseSnapshot;
+        setSnapshot(data);
+        setActiveSchoolId(data.activeSchoolId || data.settings.id);
+      } catch (err) {
+        if (!silent) {
+          toast.error(
+            err instanceof Error ? err.message : "Could not connect to server"
+          );
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     const stored = readPersistentSession();
     if (stored) {
       setSession(stored);
+      // Ensure cookie matches localStorage for server API isolation
+      writePersistentSession(stored);
+      if (stored.schoolId) {
+        setActiveSchoolId(stored.schoolId);
+      }
     }
     refreshData(false);
   }, [refreshData]);
 
+  const switchManagedSchool = useCallback(
+    async (schoolId: string) => {
+      try {
+        localStorage.setItem(MANAGED_SCHOOL_KEY, schoolId);
+      } catch {
+        // ignore
+      }
+      setActiveSchoolId(schoolId);
+      await refreshData(true, schoolId);
+    },
+    [refreshData]
+  );
+
   const login = useCallback(
     async (role: UserRole, identifier: string, secret: string) => {
       try {
+        const slug = readSchoolSlugFromLocation();
         const res = await fetch("/api/auth", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ role, identifier, secret }),
+          body: JSON.stringify({
+            role,
+            identifier,
+            secret,
+            schoolSlug: slug || undefined,
+          }),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -116,10 +180,18 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
           return null;
         }
         const nextSession = data.session as AuthSession;
-        setSession(nextSession);
+        setActiveSchoolId(nextSession.schoolId);
         writePersistentSession(nextSession);
+        if (nextSession.role === "super_admin") {
+          try {
+            localStorage.setItem(MANAGED_SCHOOL_KEY, nextSession.schoolId);
+          } catch {
+            // ignore
+          }
+        }
+        await refreshData(true, nextSession.schoolId);
+        setSession(nextSession);
         toast.success(`Welcome, ${nextSession.displayName}`);
-        await refreshData(true);
         return nextSession;
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Login error");
@@ -132,8 +204,10 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     setSession(null);
     writePersistentSession(null);
+    fetch("/api/auth", { method: "DELETE" }).catch(() => undefined);
     toast.info("Signed out cleanly");
-  }, []);
+    refreshData(true);
+  }, [refreshData]);
 
   const setActiveStudentId = useCallback((studentId: string) => {
     setSession((prev) => {
@@ -151,9 +225,19 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       options?: { silentToast?: string }
     ): Promise<T | null> => {
       try {
+        const currentTargetSchoolId =
+          String(payload.target_school_id || "") ||
+          activeSchoolId ||
+          snapshot?.settings.id ||
+          "";
         const res = await fetch("/api/action", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(currentTargetSchoolId
+              ? { "x-school-id": currentTargetSchoolId }
+              : {}),
+          },
           body: JSON.stringify({ action, payload }),
         });
         const data = await res.json();
@@ -161,7 +245,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
           toast.error(data.error || "Action failed");
           return null;
         }
-        await refreshData(true);
+        await refreshData(true, currentTargetSchoolId || undefined);
         if (options?.silentToast) {
           toast.success(options.silentToast);
         }
@@ -171,7 +255,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         return null;
       }
     },
-    [refreshData]
+    [activeSchoolId, snapshot?.settings.id, refreshData]
   );
 
   return (
@@ -180,7 +264,10 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         snapshot,
         loading,
         session,
+        schoolSlugParam,
+        activeSchoolId,
         refreshData,
+        switchManagedSchool,
         login,
         logout,
         setActiveStudentId,

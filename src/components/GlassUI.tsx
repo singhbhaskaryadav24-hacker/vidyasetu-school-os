@@ -251,9 +251,17 @@ export function PortalShell({
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-700 to-emerald-600 text-white font-extrabold flex items-center justify-center shrink-0 shadow-md">
-                  {settings.school_name.slice(0, 2).toUpperCase()}
-                </div>
+                {settings.logo_url ? (
+                  <img
+                    src={settings.logo_url}
+                    alt={settings.school_name}
+                    className="w-10 h-10 rounded-xl object-cover border border-indigo-200 shrink-0 shadow-sm bg-white"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-700 to-emerald-600 text-white font-extrabold flex items-center justify-center shrink-0 shadow-md">
+                    {settings.school_name.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
                 {!collapsed && (
                   <div className="min-w-0">
                     <p className="text-sm font-extrabold text-slate-900 truncate">
@@ -343,9 +351,17 @@ export function PortalShell({
         {/* Top Glass Executive Header */}
         <header className="glass-card-strong px-3.5 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5 sticky top-0 lg:top-2 z-30">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-            <div className="lg:hidden w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-700 to-emerald-600 text-white font-extrabold flex items-center justify-center shrink-0">
-              {settings.school_name.slice(0, 2).toUpperCase()}
-            </div>
+            {settings.logo_url ? (
+              <img
+                src={settings.logo_url}
+                alt={settings.school_name}
+                className="lg:hidden w-10 h-10 rounded-xl object-cover border border-indigo-200 shrink-0 bg-white"
+              />
+            ) : (
+              <div className="lg:hidden w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-700 to-emerald-600 text-white font-extrabold flex items-center justify-center shrink-0">
+                {settings.school_name.slice(0, 2).toUpperCase()}
+              </div>
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-sm sm:text-lg font-extrabold text-slate-900 truncate">

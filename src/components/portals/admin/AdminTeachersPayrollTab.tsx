@@ -121,6 +121,7 @@ export function AdminTeachersPayrollTab() {
           secretValue: String(teacherModal.pin || "1234"),
           schoolName:
             snapshot?.settings.school_name || "VidyaSetu Public Academy",
+          schoolSlug: snapshot?.settings.slug,
           extraNote: `Assigned Class: ${teacherModal.assigned_class_name || "Staff"}`,
         });
       }
@@ -153,6 +154,7 @@ export function AdminTeachersPayrollTab() {
           secretValue: String(driverModal.driver_pin || "1111"),
           schoolName:
             snapshot?.settings.school_name || "VidyaSetu Public Academy",
+          schoolSlug: snapshot?.settings.slug,
           extraNote: `Bus: ${driverModal.bus_number || ""} (${driverModal.route_name || ""})`,
         });
       }
@@ -179,6 +181,7 @@ export function AdminTeachersPayrollTab() {
           secretValue: String(supportModal.pin || "4321"),
           schoolName:
             snapshot?.settings.school_name || "VidyaSetu Public Academy",
+          schoolSlug: snapshot?.settings.slug,
           extraNote: `Designation: ${supportModal.designation || "Support Staff"}`,
         });
       }
@@ -588,6 +591,7 @@ export function AdminTeachersPayrollTab() {
                           schoolName:
                             snapshot?.settings.school_name ||
                             "VidyaSetu Public Academy",
+                          schoolSlug: snapshot?.settings.slug,
                           extraNote: `Assigned Class: ${t.assigned_class_name || "Subject Teacher"}`,
                         }}
                       />
@@ -706,6 +710,7 @@ export function AdminTeachersPayrollTab() {
                           schoolName:
                             snapshot?.settings.school_name ||
                             "VidyaSetu Public Academy",
+                          schoolSlug: snapshot?.settings.slug,
                           extraNote: `Bus: ${b.bus_number} (${b.route_name})`,
                         }}
                       />
@@ -878,6 +883,7 @@ export function AdminTeachersPayrollTab() {
                             schoolName:
                               snapshot?.settings.school_name ||
                               "VidyaSetu Public Academy",
+                            schoolSlug: snapshot?.settings.slug,
                             extraNote: st.has_smartphone
                               ? `Designation: ${st.designation}`
                               : `Designation: ${st.designation} (Enable Smartphone toggle in Edit to activate login)`,

@@ -7,6 +7,7 @@ export interface ShareLoginPayload {
   secretLabel: string;
   secretValue: string;
   schoolName: string;
+  schoolSlug?: string;
   extraNote?: string;
 }
 
@@ -49,7 +50,10 @@ export function buildLoginShareDetails(payload: ShareLoginPayload): {
     typeof window !== "undefined" && window.location.origin
       ? window.location.origin
       : process.env.NEXT_PUBLIC_APP_URL || "https://vidyasetu-school-os.vercel.app";
-  const directUrl = `${origin}${getRolePath(payload.role)}`;
+  const basePath = getRolePath(payload.role);
+  const directUrl = payload.schoolSlug
+    ? `${origin}${basePath}?school=${encodeURIComponent(payload.schoolSlug)}`
+    : `${origin}${basePath}`;
   const roleLabel = getRoleLabel(payload.role);
   const cleanMobile = payload.mobile.replace(/\D/g, "").slice(-10);
 

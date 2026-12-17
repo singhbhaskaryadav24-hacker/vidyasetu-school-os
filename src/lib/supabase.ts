@@ -22,6 +22,7 @@ export function isSupabaseConfigured(): boolean {
 
 let cachedClient: SupabaseClient | null = null;
 let cachedAdminClient: SupabaseClient | null = null;
+const tenantClientCache = new Map<string, SupabaseClient>();
 
 export function getSupabaseClient(): SupabaseClient | null {
   if (!isSupabaseConfigured()) return null;
@@ -45,4 +46,32 @@ export function getSupabaseServerClient(): SupabaseClient | null {
     });
   }
   return cachedAdminClient;
+}
+
+/**
+ * Returns a Supabase client scoped with the x-school-id header so PostgreSQL
+ * RLS policies (`current_school_id()`) enforce strict tenant isolation.
+ */
+export function getSupabaseTenantServerClient(
+  schoolId?: string
+): SupabaseClient | null {
+  if (!isSupabaseConfigured()) return null;
+  if (!schoolId) return getSupabaseServerClient();
+  const cached = tenantClientCache.get(schoolId);
+  if (cached) return cached;
+
+  const key =
+    supabaseServiceRoleKey && !supabaseServiceRoleKey.includes("your-supabase")
+      ? supabaseServiceRoleKey
+      : supabaseAnonKey;
+  const client = createClient(supabaseUrl, key, {
+    auth: { persistSession: false },
+    global: {
+      headers: {
+        "x-school-id": schoolId,
+      },
+    },
+  });
+  tenantClientCache.set(schoolId, client);
+  return client;
 }

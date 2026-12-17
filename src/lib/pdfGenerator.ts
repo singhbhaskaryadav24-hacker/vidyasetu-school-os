@@ -25,15 +25,27 @@ function addSchoolHeader(
 ) {
   doc.setFillColor(49, 46, 129); // Royal Indigo
   doc.rect(0, 0, 210, 34, "F");
+  let textStartX = 14;
+  if (settings.logo_url && settings.logo_url.startsWith("data:image/")) {
+    try {
+      const fmt = settings.logo_url.includes("image/png") ? "PNG" : "JPEG";
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(12, 5, 22, 22, 2.5, 2.5, "F");
+      doc.addImage(settings.logo_url, fmt, 13, 6, 20, 20);
+      textStartX = 38;
+    } catch {
+      textStartX = 14;
+    }
+  }
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(17);
-  doc.text(settings.school_name.toUpperCase(), 14, 14);
+  doc.text(settings.school_name.toUpperCase(), textStartX, 14);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9.5);
-  doc.text(settings.tagline, 14, 20.5);
+  doc.text(settings.tagline, textStartX, 20.5);
   doc.setFontSize(8.5);
-  doc.text(`${settings.address} | Ph: ${settings.phone}`, 14, 26.5);
+  doc.text(`${settings.address} | Ph: ${settings.phone}`, textStartX, 26.5);
 
   doc.setFillColor(241, 245, 249);
   doc.rect(14, 38, 182, 10, "F");

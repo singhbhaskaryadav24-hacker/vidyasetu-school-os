@@ -1,35 +1,62 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Building2,
   CheckCircle2,
   Compass,
+  Copy,
   Crown,
+  ExternalLink,
   Gift,
+  Globe,
   IndianRupee,
   Layers,
   MapPin,
   Plus,
   RotateCcw,
   Save,
+  Share2,
   Trash2,
   Video,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useSchool } from "@/context/SchoolContext";
-import { NavItem, PortalShell } from "@/components/GlassUI";
+import { GlassModal, NavItem, PortalShell } from "@/components/GlassUI";
 import { ActivePlanSummaryCard } from "@/components/SaaSPlanComponents";
 import { formatINR } from "@/lib/geo";
-import { PlanTier, SAAS_PLANS, SchoolClass } from "@/types/school";
+import { getRoleLabel, getRolePath } from "@/lib/shareLogin";
+import { PlanTier, SAAS_PLANS, SchoolClass, SchoolSummary } from "@/types/school";
 
 export function SuperAdminPortal() {
-  const { snapshot, session, logout, runAction } = useSchool();
-  const [activeTab, setActiveTab] = useState("subscriptions");
+  const { snapshot, session, logout, runAction, switchManagedSchool } = useSchool();
+  const [activeTab, setActiveTab] = useState("schools");
 
   const settings = snapshot!.settings;
+  const schools = snapshot!.schools || [];
+  const [addSchoolOpen, setAddSchoolOpen] = useState(false);
+  const [savingNewSchool, setSavingNewSchool] = useState(false);
+  const [shareSchoolModal, setShareSchoolModal] = useState<SchoolSummary | null>(null);
+  const [newSchool, setNewSchool] = useState({
+    school_name: "",
+    slug: "",
+    tagline: "Empowering Young Minds for Tomorrow",
+    address: "",
+    phone: "",
+    email: "",
+    logo_url: "",
+    upi_id: "",
+    upi_qr_url: "",
+    campus_lat: "26.8467",
+    campus_lng: "80.9462",
+    geofence_radius_m: "50",
+    admin_id: "",
+    admin_password: "",
+    plan_tier: "free_trial" as PlanTier,
+  });
+
   const [form, setForm] = useState({
     school_name: settings.school_name,
     tagline: settings.tagline,
@@ -72,6 +99,36 @@ export function SuperAdminPortal() {
   const [freeCustomExpiry, setFreeCustomExpiry] = useState("");
   const [freeLimit, setFreeLimit] = useState(500);
 
+  // Sync local form state whenever Owner switches managed school
+  useEffect(() => {
+    setForm({
+      school_name: settings.school_name,
+      tagline: settings.tagline,
+      address: settings.address,
+      phone: settings.phone,
+      email: settings.email,
+      logo_url: settings.logo_url,
+      upi_id: settings.upi_id,
+      upi_qr_url: settings.upi_qr_url,
+      campus_lat: String(settings.campus_lat),
+      campus_lng: String(settings.campus_lng),
+      geofence_radius_m: String(settings.geofence_radius_m),
+      school_start_time: settings.school_start_time,
+      academic_year: settings.academic_year,
+      guide_video_admin: settings.guide_video_admin,
+      guide_video_teacher: settings.guide_video_teacher,
+      guide_video_parent: settings.guide_video_parent,
+      guide_video_driver: settings.guide_video_driver,
+    });
+    setSaasUpiId(settings.saas_upi_id || "vidyasetu.saas@sbi");
+    setSaasPayeeName(settings.saas_payee_name || "VidyaSetu Tech Partner");
+    setSubTier(settings.plan_tier);
+    setSubCycle(settings.plan_billing_cycle);
+    setSubAmount(String(settings.plan_amount ?? 0));
+    setSubLimit(String(settings.max_student_limit ?? 500));
+    setSubExpiry(settings.plan_expiry_date);
+  }, [settings.id, settings]);
+
   const activeStudentCount = snapshot!.students.filter((s) => !s.is_deleted).length;
   const saasRequests = snapshot!.saas_payment_requests || [];
   const pendingSaasRequests = saasRequests.filter((r) => r.status === "Pending");
@@ -90,21 +147,130 @@ export function SuperAdminPortal() {
 
   const navItems: NavItem[] = [
     {
+      id: "schools",
+      label: "All Schools (+ Add)",
+      shortLabel: "Schools",
+      icon: Globe,
+      badge: schools.length || 1,
+    },
+    {
       id: "subscriptions",
       label: "Subscriptions & UPI",
+      shortLabel: "Plans",
       icon: Crown,
       badge: pendingSaasRequests.length,
     },
-    { id: "identity", label: "Identity, UPI & GPS", icon: Building2 },
-    { id: "classes", label: "Classes & Fee Matrix", icon: Layers },
-    { id: "videos", label: "Tutorial Video Links", icon: Video },
+    {
+      id: "identity",
+      label: "Identity, UPI & GPS",
+      shortLabel: "Branding",
+      icon: Building2,
+    },
+    {
+      id: "classes",
+      label: "Classes & Fee Matrix",
+      shortLabel: "Classes",
+      icon: Layers,
+    },
+    {
+      id: "videos",
+      label: "Tutorial Video Links",
+      shortLabel: "Videos",
+      icon: Video,
+    },
     {
       id: "trash",
       label: "Recovery Vault (Trash)",
+      shortLabel: "Trash",
       icon: Trash2,
       badge: totalTrashCount,
     },
   ];
+
+  const handleCreateSchool = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingNewSchool(true);
+    const matchedPlan = SAAS_PLANS.find((p) => p.tier === newSchool.plan_tier);
+    const res = await runAction<{ ok: boolean; school: SchoolSummary["settings"] }>(
+      "CREATE_SCHOOL",
+      {
+        ...newSchool,
+        campus_lat: Number(newSchool.campus_lat) || 26.8467,
+        campus_lng: Number(newSchool.campus_lng) || 80.9462,
+        geofence_radius_m: Number(newSchool.geofence_radius_m) || 50,
+        max_student_limit: matchedPlan?.maxStudents || 500,
+        plan_amount: matchedPlan?.monthlyPrice || 0,
+      },
+      { silentToast: `Created new school: ${newSchool.school_name}!` }
+    );
+    setSavingNewSchool(false);
+    if (res?.ok && res.school) {
+      setAddSchoolOpen(false);
+      await switchManagedSchool(res.school.id);
+      setShareSchoolModal({
+        id: res.school.id,
+        slug: res.school.slug,
+        school_name: res.school.school_name,
+        tagline: res.school.tagline,
+        address: res.school.address,
+        phone: res.school.phone,
+        email: res.school.email,
+        logo_url: res.school.logo_url,
+        upi_id: res.school.upi_id,
+        upi_qr_url: res.school.upi_qr_url,
+        campus_lat: res.school.campus_lat,
+        campus_lng: res.school.campus_lng,
+        geofence_radius_m: res.school.geofence_radius_m,
+        admin_id: res.school.admin_id,
+        plan_tier: res.school.plan_tier,
+        plan_billing_cycle: res.school.plan_billing_cycle,
+        plan_amount: res.school.plan_amount,
+        max_student_limit: res.school.max_student_limit,
+        plan_expiry_date: res.school.plan_expiry_date,
+        student_count: 0,
+        teacher_count: 0,
+        bus_count: 0,
+        settings: res.school,
+      });
+      setNewSchool({
+        school_name: "",
+        slug: "",
+        tagline: "Empowering Young Minds for Tomorrow",
+        address: "",
+        phone: "",
+        email: "",
+        logo_url: "",
+        upi_id: "",
+        upi_qr_url: "",
+        campus_lat: "26.8467",
+        campus_lng: "80.9462",
+        geofence_radius_m: "50",
+        admin_id: "",
+        admin_password: "",
+        plan_tier: "free_trial",
+      });
+    }
+  };
+
+  const handleCaptureNewSchoolGPS = () => {
+    if (!navigator.geolocation) {
+      toast.error("Geolocation is not supported by this browser.");
+      return;
+    }
+    toast.info("Capturing GPS coordinates...");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setNewSchool((prev) => ({
+          ...prev,
+          campus_lat: pos.coords.latitude.toFixed(6),
+          campus_lng: pos.coords.longitude.toFixed(6),
+        }));
+        toast.success("GPS coordinates captured!");
+      },
+      (err) => toast.error(`GPS Error: ${err.message}`),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   const handleSaveSettings = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -113,6 +279,7 @@ export function SuperAdminPortal() {
       "UPDATE_SETTINGS",
       {
         ...form,
+        target_school_id: settings.id,
         campus_lat: Number(form.campus_lat),
         campus_lng: Number(form.campus_lng),
         geofence_radius_m: Number(form.geofence_radius_m) || 50,
@@ -191,7 +358,138 @@ export function SuperAdminPortal() {
       activeTab={activeTab}
       onTabChange={setActiveTab}
       onLogout={logout}
+      headerExtra={
+        schools.length > 0 ? (
+          <select
+            aria-label="Active Managed School"
+            value={settings.id}
+            onChange={(e) => switchManagedSchool(e.target.value)}
+            className="glass-input max-w-[180px] sm:max-w-[240px] min-h-[38px] px-2.5 py-1.5 text-xs font-bold text-indigo-900"
+          >
+            {schools.map((sch) => (
+              <option key={sch.id} value={sch.id}>
+                {sch.school_name}
+              </option>
+            ))}
+          </select>
+        ) : undefined
+      }
     >
+      {activeTab === "schools" && (
+        <div className="space-y-5">
+          <div className="glass-card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900">
+                Multi-School Platform Manager ({schools.length} School{schools.length === 1 ? "" : "s"})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Add new schools, configure per-school branding/UPI/GPS, and share isolated portal login links
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAddSchoolOpen(true)}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-110 text-white text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              + Add New School
+            </button>
+          </div>
+
+          {snapshot?.mode === "supabase" && snapshot?.multiTenantReady === false && (
+            <div className="glass-card p-4 border-l-4 border-l-amber-500 bg-amber-50/80 text-xs text-amber-900 space-y-1">
+              <p className="font-extrabold">
+                Database Migration Required for Multi-School Creation on Live Supabase
+              </p>
+              <p>
+                Run the updated <code>supabase_schema.sql</code> in your Supabase SQL Editor once to add <code>school_id</code> &amp; <code>slug</code> columns with strict tenant RLS isolation.
+              </p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {schools.map((sch) => {
+              const isSelected = sch.id === settings.id;
+              return (
+                <div
+                  key={sch.id}
+                  className={`glass-card p-5 space-y-3.5 transition-all ${
+                    isSelected ? "ring-2 ring-indigo-600 border-indigo-400" : ""
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {sch.logo_url ? (
+                        <img
+                          src={sch.logo_url}
+                          alt={sch.school_name}
+                          className="w-12 h-12 rounded-xl object-cover border border-indigo-200 shrink-0 bg-white"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0">
+                          {sch.school_name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <h3 className="text-base font-extrabold text-slate-900 truncate">
+                          {sch.school_name}
+                        </h3>
+                        <p className="text-[11px] font-mono text-indigo-600 truncate">
+                          ?school={sch.slug}
+                        </p>
+                      </div>
+                    </div>
+                    {isSelected && (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold shrink-0">
+                        Active
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="text-xs text-slate-600 space-y-1 pt-2 border-t border-slate-200/70">
+                    <p className="truncate">
+                      Address: {sch.address || "Not set"}
+                    </p>
+                    <p>
+                      Phone: {sch.phone || "-"} • UPI:{" "}
+                      <span className="font-mono">{sch.upi_id}</span>
+                    </p>
+                    <p>
+                      Admin ID: <strong className="font-mono">{sch.admin_id}</strong> •{" "}
+                      Plan: <strong className="uppercase">{sch.plan_tier.replace("_", " ")}</strong>
+                    </p>
+                    <p className="font-semibold text-slate-700">
+                      Students: {sch.student_count} / {sch.max_student_limit} • Teachers: {sch.teacher_count} • Buses: {sch.bus_count}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await switchManagedSchool(sch.id);
+                        setActiveTab("identity");
+                      }}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {isSelected ? "Edit School" : "Manage School"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShareSchoolModal(sch)}
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      Share Links
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {activeTab === "identity" && (
         <form onSubmit={handleSaveSettings} className="space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -1322,6 +1620,272 @@ export function SuperAdminPortal() {
           </form>
         </div>
       )}
+
+      {/* + Add New School Modal */}
+      <GlassModal
+        open={addSchoolOpen}
+        onClose={() => setAddSchoolOpen(false)}
+        title="+ Add New Client School"
+        subtitle="Creates an isolated multi-tenant school with Nursery–Class 12 classes & dedicated login links"
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleCreateSchool} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                School Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={newSchool.school_name}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const autoSlug = val
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-+|-+$/g, "");
+                  setNewSchool({ ...newSchool, school_name: val, slug: autoSlug });
+                }}
+                placeholder="e.g. Sunrise Public Academy"
+                className="glass-input w-full px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Unique School URL Slug *
+              </label>
+              <input
+                type="text"
+                required
+                value={newSchool.slug}
+                onChange={(e) => setNewSchool({ ...newSchool, slug: e.target.value })}
+                placeholder="sunrise-public-academy"
+                className="glass-input w-full px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Tagline / Motto
+              </label>
+              <input
+                type="text"
+                value={newSchool.tagline}
+                onChange={(e) => setNewSchool({ ...newSchool, tagline: e.target.value })}
+                className="glass-input w-full px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Contact Phone
+              </label>
+              <input
+                type="text"
+                value={newSchool.phone}
+                onChange={(e) => setNewSchool({ ...newSchool, phone: e.target.value })}
+                placeholder="+91 98..."
+                className="glass-input w-full px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Full Campus Address
+              </label>
+              <input
+                type="text"
+                value={newSchool.address}
+                onChange={(e) => setNewSchool({ ...newSchool, address: e.target.value })}
+                placeholder="Sector / Area, City, State - PIN"
+                className="glass-input w-full px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                School Logo URL (Optional)
+              </label>
+              <input
+                type="url"
+                value={newSchool.logo_url}
+                onChange={(e) => setNewSchool({ ...newSchool, logo_url: e.target.value })}
+                placeholder="https://..."
+                className="glass-input w-full px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Official School UPI ID *
+              </label>
+              <input
+                type="text"
+                required
+                value={newSchool.upi_id}
+                onChange={(e) => setNewSchool({ ...newSchool, upi_id: e.target.value })}
+                placeholder="schoolname@sbi"
+                className="glass-input w-full px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Admin Login ID *
+              </label>
+              <input
+                type="text"
+                required
+                value={newSchool.admin_id}
+                onChange={(e) => setNewSchool({ ...newSchool, admin_id: e.target.value })}
+                placeholder="SUNRISE-ADMIN"
+                className="glass-input w-full px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Admin Password *
+              </label>
+              <input
+                type="text"
+                required
+                value={newSchool.admin_password}
+                onChange={(e) => setNewSchool({ ...newSchool, admin_password: e.target.value })}
+                placeholder="Sunrise@2026"
+                className="glass-input w-full px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Campus Latitude
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={newSchool.campus_lat}
+                onChange={(e) => setNewSchool({ ...newSchool, campus_lat: e.target.value })}
+                className="glass-input w-full px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Campus Longitude
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  value={newSchool.campus_lng}
+                  onChange={(e) => setNewSchool({ ...newSchool, campus_lng: e.target.value })}
+                  className="glass-input w-full px-3 py-2 text-sm font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={handleCaptureNewSchoolGPS}
+                  className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold shrink-0 cursor-pointer"
+                  title="Capture GPS"
+                >
+                  GPS
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Geofence Radius (m)
+              </label>
+              <input
+                type="number"
+                value={newSchool.geofence_radius_m}
+                onChange={(e) => setNewSchool({ ...newSchool, geofence_radius_m: e.target.value })}
+                className="glass-input w-full px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Initial Subscription Plan
+              </label>
+              <select
+                value={newSchool.plan_tier}
+                onChange={(e) => setNewSchool({ ...newSchool, plan_tier: e.target.value as PlanTier })}
+                className="glass-input w-full px-3 py-2 text-sm font-semibold"
+              >
+                <option value="free_trial">Free Trial (30 Days • ₹0)</option>
+                <option value="complimentary">Complimentary Free Access</option>
+                <option value="starter">Starter (0–500 Students)</option>
+                <option value="growth">Growth (500–1000 Students)</option>
+                <option value="enterprise">Enterprise (1000–2000+)</option>
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingNewSchool}
+            className="w-full min-h-[46px] py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 text-white text-sm font-bold cursor-pointer disabled:opacity-60"
+          >
+            {savingNewSchool ? "Creating School..." : "Create Isolated School & Seed Classes"}
+          </button>
+        </form>
+      </GlassModal>
+
+      {/* Share School Direct Links Modal */}
+      <GlassModal
+        open={Boolean(shareSchoolModal)}
+        onClose={() => setShareSchoolModal(null)}
+        title={shareSchoolModal?.school_name || "School Portal Links"}
+        subtitle={`Direct school-isolated links (?school=${shareSchoolModal?.slug})`}
+        maxWidth="max-w-lg"
+      >
+        {shareSchoolModal && (
+          <div className="space-y-3">
+            {(["school_admin", "teacher", "parent", "driver", "support_staff"] as const).map(
+              (r) => {
+                const origin =
+                  typeof window !== "undefined"
+                    ? window.location.origin
+                    : "https://vidyasetu-school-os.vercel.app";
+                const link = `${origin}${getRolePath(r)}?school=${shareSchoolModal.slug}`;
+                return (
+                  <div
+                    key={r}
+                    className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900">
+                        {getRoleLabel(r)}
+                      </p>
+                      <p className="text-[11px] font-mono text-indigo-700 truncate">
+                        {link}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(link);
+                        toast.success(`Copied ${getRoleLabel(r)} link!`);
+                      }}
+                      className="min-h-[36px] px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy
+                    </button>
+                  </div>
+                );
+              }
+            )}
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                `Welcome to VidyaSetu School OS for *${shareSchoolModal.school_name}*!\nAdmin URL: ${
+                  typeof window !== "undefined"
+                    ? window.location.origin
+                    : "https://vidyasetu-school-os.vercel.app"
+                }/admin?school=${shareSchoolModal.slug}\nAdmin ID: ${shareSchoolModal.admin_id}`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ExternalLink className="w-4 h-4" />
+              Share Admin Login Link via WhatsApp
+            </a>
+          </div>
+        )}
+      </GlassModal>
     </PortalShell>
   );
 }

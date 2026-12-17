@@ -143,6 +143,7 @@ export function AdminStudentsTab() {
           secretValue: saved.dob,
           schoolName:
             snapshot?.settings.school_name || "VidyaSetu Public Academy",
+          schoolSlug: snapshot?.settings.slug,
           extraNote: `Student: ${saved.student_name} (${saved.class_name}) • Admission ID: ${saved.admission_id}`,
         });
       }
@@ -517,6 +518,7 @@ export function AdminStudentsTab() {
                     schoolName:
                       snapshot?.settings.school_name ||
                       "VidyaSetu Public Academy",
+                    schoolSlug: snapshot?.settings.slug,
                     extraNote: `Student: ${st.student_name} (${st.class_name}) • ID: ${st.admission_id}`,
                   }}
                 />
@@ -1069,6 +1071,7 @@ export function AdminTransportTab() {
         secretValue: String(busModal.driver_pin || "1111"),
         schoolName:
           snapshot?.settings.school_name || "VidyaSetu Public Academy",
+        schoolSlug: snapshot?.settings.slug,
         extraNote: `Bus: ${busModal.bus_number || ""} • Route: ${busModal.route_name || ""}`,
       });
     }
@@ -1207,6 +1210,7 @@ export function AdminTransportTab() {
                       schoolName:
                         snapshot?.settings.school_name ||
                         "VidyaSetu Public Academy",
+                      schoolSlug: snapshot?.settings.slug,
                       extraNote: `Bus: ${b.bus_number} (${b.route_name})`,
                     }}
                   />

@@ -13,6 +13,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS school_settings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug TEXT NOT NULL UNIQUE DEFAULT 'vidyasetu-public-academy',
   school_name TEXT NOT NULL DEFAULT 'VidyaSetu Public Academy',
   tagline TEXT NOT NULL DEFAULT 'Empowering Young Minds for Tomorrow',
   address TEXT NOT NULL DEFAULT 'Sector 14, Knowledge Park, Lucknow, Uttar Pradesh - 226024',
@@ -470,8 +471,18 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, s
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
 
 -- ============================================================================
--- IDEMPOTENT COLUMN UPGRADES (Safe to re-run on existing databases)
+-- IDEMPOTENT MULTI-TENANT UPGRADE (Safe on existing live single-school DBs)
+-- Adds slug, school_id FKs, tenant-scoped unique indexes, and strict RLS.
 -- ============================================================================
+ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS slug TEXT;
+UPDATE school_settings
+SET slug = COALESCE(
+  NULLIF(TRIM(slug), ''),
+  TRIM(BOTH '-' FROM LOWER(REGEXP_REPLACE(school_name, '[^a-zA-Z0-9]+', '-', 'g')))
+)
+WHERE slug IS NULL OR TRIM(slug) = '';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_school_settings_slug ON school_settings(slug);
+
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS saas_upi_id TEXT NOT NULL DEFAULT 'vidyasetu.saas@sbi';
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS saas_payee_name TEXT NOT NULL DEFAULT 'VidyaSetu Tech Partner';
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free_trial';
@@ -484,6 +495,96 @@ ALTER TABLE buses ADD COLUMN IF NOT EXISTS driver_upi_id TEXT NOT NULL DEFAULT '
 ALTER TABLE buses ADD COLUMN IF NOT EXISTS driver_monthly_salary NUMERIC(10, 2) NOT NULL DEFAULT 15000.00;
 ALTER TABLE buses ADD COLUMN IF NOT EXISTS driver_photo_base64 TEXT DEFAULT '';
 ALTER TABLE students ADD COLUMN IF NOT EXISTS photo_base64 TEXT DEFAULT '';
+
+CREATE OR REPLACE VIEW schools AS
+SELECT * FROM school_settings;
+
+-- Add school_id column & index to every school-owned table (defaulting existing rows to default school)
+DO $$
+DECLARE
+  t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'saas_payment_requests', 'classes', 'teachers', 'teacher_attendance',
+    'teacher_salaries', 'buses', 'driver_attendance', 'driver_salaries',
+    'support_staff', 'support_staff_attendance', 'support_staff_salaries',
+    'bus_locations', 'students', 'student_attendance', 'fee_payments',
+    'homework', 'exams', 'exam_marks', 'notices'
+  ]
+  LOOP
+    EXECUTE format(
+      'ALTER TABLE %I ADD COLUMN IF NOT EXISTS school_id UUID NOT NULL DEFAULT ''11111111-1111-1111-1111-111111111111'' REFERENCES school_settings(id) ON DELETE CASCADE',
+      t
+    );
+    EXECUTE format('CREATE INDEX IF NOT EXISTS idx_%I_school_id ON %I(school_id)', t, t);
+  END LOOP;
+END $$;
+
+-- Migrate global unique constraints to tenant-scoped (school_id, ...) unique indexes
+ALTER TABLE classes DROP CONSTRAINT IF EXISTS classes_name_key;
+ALTER TABLE teachers DROP CONSTRAINT IF EXISTS teachers_employee_code_key;
+ALTER TABLE teachers DROP CONSTRAINT IF EXISTS teachers_mobile_key;
+ALTER TABLE buses DROP CONSTRAINT IF EXISTS buses_bus_number_key;
+ALTER TABLE buses DROP CONSTRAINT IF EXISTS buses_driver_mobile_key;
+ALTER TABLE support_staff DROP CONSTRAINT IF EXISTS support_staff_employee_code_key;
+ALTER TABLE support_staff DROP CONSTRAINT IF EXISTS support_staff_mobile_key;
+ALTER TABLE students DROP CONSTRAINT IF EXISTS students_admission_id_key;
+ALTER TABLE fee_payments DROP CONSTRAINT IF EXISTS fee_payments_receipt_no_key;
+ALTER TABLE saas_payment_requests DROP CONSTRAINT IF EXISTS saas_payment_requests_receipt_no_key;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_classes_school_name ON classes(school_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_teachers_school_emp ON teachers(school_id, employee_code);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_teachers_school_mobile ON teachers(school_id, mobile);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_buses_school_number ON buses(school_id, bus_number);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_buses_school_driver_mobile ON buses(school_id, driver_mobile);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_support_school_emp ON support_staff(school_id, employee_code);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_support_school_mobile ON support_staff(school_id, mobile);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_students_school_adm ON students(school_id, admission_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fees_school_receipt ON fee_payments(school_id, receipt_no);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_saas_school_receipt ON saas_payment_requests(school_id, receipt_no);
+
+-- Tenant-scoped RLS context helper (reads optional x-school-id request header)
+CREATE OR REPLACE FUNCTION current_school_id()
+RETURNS UUID
+LANGUAGE SQL
+STABLE
+AS $$
+  SELECT NULLIF(current_setting('request.headers', true)::json ->> 'x-school-id', '')::uuid;
+$$;
+
+DROP POLICY IF EXISTS "allow_app_access_school_settings" ON school_settings;
+CREATE POLICY "allow_app_access_school_settings"
+  ON school_settings
+  FOR ALL
+  USING (current_school_id() IS NULL OR id = current_school_id())
+  WITH CHECK (current_school_id() IS NULL OR id = current_school_id());
+
+DO $$
+DECLARE
+  t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'saas_payment_requests', 'classes', 'teachers', 'teacher_attendance',
+    'teacher_salaries', 'buses', 'driver_attendance', 'driver_salaries',
+    'support_staff', 'support_staff_attendance', 'support_staff_salaries',
+    'bus_locations', 'students', 'student_attendance', 'fee_payments',
+    'homework', 'exams', 'exam_marks', 'notices'
+  ]
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS "allow_app_access_%I" ON %I', t, t);
+    EXECUTE format(
+      'CREATE POLICY "allow_app_access_%I" ON %I FOR ALL USING (current_school_id() IS NULL OR school_id = current_school_id()) WITH CHECK (current_school_id() IS NULL OR school_id = current_school_id())',
+      t,
+      t
+    );
+  END LOOP;
+END $$;
+
+-- Re-grant after view creation
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
 
 -- ============================================================================
 -- SUPABASE STORAGE BUCKET: school-assets (Public read/upload for <35KB images)
@@ -519,12 +620,13 @@ CREATE POLICY "school_assets_public_update"
 -- ============================================================================
 
 INSERT INTO school_settings (
-  id, school_name, tagline, address, phone, email, upi_id,
+  id, slug, school_name, tagline, address, phone, email, upi_id,
   campus_lat, campus_lng, geofence_radius_m, gate_qr_token,
   school_start_time, academic_year, super_admin_email, super_admin_password,
   admin_id, admin_password
 ) VALUES (
   '11111111-1111-1111-1111-111111111111',
+  'vidyasetu-public-academy',
   'VidyaSetu Public Academy',
   'Empowering Young Minds for Tomorrow',
   'Sector 14, Knowledge Park, Lucknow, Uttar Pradesh - 226024',
@@ -566,20 +668,20 @@ INSERT INTO classes (id, name, sort_order, monthly_tuition_fee, subjects) VALUES
   ('20000000-0000-0000-0000-000000000019', 'Class 12 (Science)', 19, 3700, ARRAY['English Core', 'Physics', 'Chemistry', 'Mathematics', 'Biology']),
   ('20000000-0000-0000-0000-000000000020', 'Class 12 (Commerce)', 20, 3500, ARRAY['English Core', 'Accountancy', 'Business Studies', 'Economics', 'Mathematics']),
   ('20000000-0000-0000-0000-000000000021', 'Class 12 (Arts)', 21, 3400, ARRAY['English Core', 'History', 'Political Science', 'Geography', 'Economics'])
-ON CONFLICT (name) DO NOTHING;
+ON CONFLICT (school_id, name) DO NOTHING;
 
 -- Teachers
 INSERT INTO teachers (id, employee_code, full_name, mobile, upi_id, assigned_class_id, assigned_class_name, monthly_base_salary, pin, subject_specialty) VALUES
   ('30000000-0000-0000-0000-000000000001', 'TCH-101', 'Priya Sharma', '9811100001', '9811100001@upi', '20000000-0000-0000-0000-000000000008', 'Class 5', 24000, '1234', 'Mathematics & Science'),
   ('30000000-0000-0000-0000-000000000002', 'TCH-102', 'Rajesh Verma', '9811100002', '9811100002@upi', '20000000-0000-0000-0000-000000000011', 'Class 8', 28000, '2345', 'English & Social Science'),
   ('30000000-0000-0000-0000-000000000003', 'TCH-103', 'Ananya Mishra', '9811100003', '9811100003@upi', '20000000-0000-0000-0000-000000000001', 'Nursery', 18000, '3456', 'Early Childhood & Phonics')
-ON CONFLICT (mobile) DO NOTHING;
+ON CONFLICT (school_id, mobile) DO NOTHING;
 
 -- Buses
 INSERT INTO buses (id, bus_number, route_name, stops, driver_name, driver_mobile, driver_upi_id, driver_monthly_salary, driver_pin, is_trip_active) VALUES
   ('40000000-0000-0000-0000-000000000001', 'UP-32-VS-1042', 'Gomti Nagar Express', ARRAY['Patrakar Puram', 'Husariya Crossing', 'Vibhuti Khand', 'School Campus'], 'Ramesh Yadav', '9711100001', '9711100001@upi', 16000, '1111', TRUE),
   ('40000000-0000-0000-0000-000000000002', 'UP-32-VS-2088', 'Alambagh - Charbagh Line', ARRAY['Alambagh Bus Stand', 'Charbagh Station', 'Hazratganj', 'School Campus'], 'Suresh Chauhan', '9711100002', '9711100002@upi', 15000, '2222', FALSE)
-ON CONFLICT (bus_number) DO NOTHING;
+ON CONFLICT (school_id, bus_number) DO NOTHING;
 
 INSERT INTO driver_attendance (bus_id, attendance_date, status, check_in_time, check_in_lat, check_in_lng, method, remarks) VALUES
   ('40000000-0000-0000-0000-000000000001', CURRENT_DATE, 'Present', '07:15', 26.8542, 80.9854, 'TripStart', 'Auto-marked on Trip Start')
@@ -593,7 +695,7 @@ ON CONFLICT (bus_id, month_year) DO NOTHING;
 INSERT INTO support_staff (id, employee_code, full_name, designation, mobile, upi_id, monthly_base_salary, has_smartphone, pin) VALUES
   ('70000000-0000-0000-0000-000000000001', 'SUP-101', 'Mahesh Kumar', 'Security Guard', '9611100001', '9611100001@upi', 12000, FALSE, '1234'),
   ('70000000-0000-0000-0000-000000000002', 'SUP-102', 'Sunita Devi', 'Ayah', '9611100002', '9611100002@upi', 10500, TRUE, '4321')
-ON CONFLICT (mobile) DO NOTHING;
+ON CONFLICT (school_id, mobile) DO NOTHING;
 
 INSERT INTO support_staff_attendance (staff_id, attendance_date, status, check_in_time, method, remarks) VALUES
   ('70000000-0000-0000-0000-000000000001', CURRENT_DATE, 'Present', '07:00', 'Manual', 'Marked Present by Office'),
@@ -616,7 +718,7 @@ INSERT INTO students (id, admission_id, student_name, class_id, class_name, sect
   ('50000000-0000-0000-0000-000000000003', 'SCH-2026-003', 'Vivaan Tiwari', '20000000-0000-0000-0000-000000000008', 'Class 5', 'A', 2, 'Manoj Tiwari', 'Sunita Tiwari', '9911223355', '2016-02-11', 'Male', 'General', '1934', '12 Patrakar Puram', '40000000-0000-0000-0000-000000000001', 'A+'),
   ('50000000-0000-0000-0000-000000000004', 'SCH-2026-004', 'Diya Gupta', '20000000-0000-0000-0000-000000000011', 'Class 8', 'A', 1, 'Sanjay Gupta', 'Kavita Gupta', '9911223366', '2013-09-05', 'Female', 'OBC', '5520', '44 Alambagh Colony', '40000000-0000-0000-0000-000000000002', 'AB+'),
   ('50000000-0000-0000-0000-000000000005', 'SCH-2026-005', 'Kabir Khan', '20000000-0000-0000-0000-000000000008', 'Class 5', 'A', 3, 'Imran Khan', 'Farah Khan', '9911223377', '2016-11-28', 'Male', 'General', '8812', '88 Hazratganj', '40000000-0000-0000-0000-000000000002', 'O-')
-ON CONFLICT (admission_id) DO NOTHING;
+ON CONFLICT (school_id, admission_id) DO NOTHING;
 
 -- Exams
 INSERT INTO exams (id, exam_name, academic_year, max_marks_per_subject, is_published) VALUES
@@ -635,7 +737,7 @@ INSERT INTO fee_payments (receipt_no, student_id, months_paid, amount_paid, paym
   ('RCP-2026-0001', '50000000-0000-0000-0000-000000000001', ARRAY['Apr 2026', 'May 2026', 'Jun 2026', 'Jul 2026', 'Aug 2026'], 9750, 'UPI', '612345678901', 'Approved', 'Office Clerk', CURRENT_DATE - INTERVAL '10 days'),
   ('RCP-2026-0002', '50000000-0000-0000-0000-000000000001', ARRAY['Sep 2026', 'Oct 2026'], 3900, 'Online-UTR', '698765432112', 'Pending', 'Parent Online', CURRENT_DATE),
   ('RCP-2026-0003', '50000000-0000-0000-0000-000000000003', ARRAY['Apr 2026', 'May 2026'], 3900, 'Cash', '', 'Approved', 'Principal Office', CURRENT_DATE)
-ON CONFLICT (receipt_no) DO NOTHING;
+ON CONFLICT (school_id, receipt_no) DO NOTHING;
 
 -- Teacher Attendance & Salaries
 INSERT INTO teacher_attendance (teacher_id, attendance_date, status, check_in_time, check_in_lat, check_in_lng, distance_meters, method) VALUES
