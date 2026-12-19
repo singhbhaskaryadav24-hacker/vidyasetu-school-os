@@ -5,14 +5,19 @@ import {
   Award,
   Bell,
   BookOpen,
+  Camera,
+  Check,
   CheckCircle2,
   ClipboardCheck,
+  Copy,
   Download,
+  ExternalLink,
   IdCard,
   ImagePlus,
   LocateFixed,
   QrCode,
   Send,
+  Share2,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -30,6 +35,7 @@ import {
   generateSalarySlipPDF,
   generateStaffIDCardPDF,
 } from "@/lib/pdfGenerator";
+import { Homework } from "@/types/school";
 
 export function TeacherPortal() {
   const { snapshot, session, logout, runAction } = useSchool();
@@ -81,6 +87,9 @@ export function TeacherPortal() {
   const [hwInstructions, setHwInstructions] = useState("");
   const [hwImage, setHwImage] = useState("");
   const [hwImageKb, setHwImageKb] = useState(0);
+  const [hwDueDate, setHwDueDate] = useState(today);
+  const [lastPostedHw, setLastPostedHw] = useState<Homework | null>(null);
+  const [copiedHwId, setCopiedHwId] = useState<string>("");
 
   // Marks Entry Form
   const exams = useMemo(
@@ -233,7 +242,7 @@ export function TeacherPortal() {
   const handleCreateHomework = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!hwTitle.trim() || !hwInstructions.trim()) return;
-    const res = await runAction(
+    const res = await runAction<{ ok: boolean; homework: Homework }>(
       "CREATE_HOMEWORK",
       {
         class_name: assignedClassName,
@@ -243,16 +252,46 @@ export function TeacherPortal() {
         attachment_base64: hwImage,
         teacher_id: teacher.id,
         teacher_name: teacher.full_name,
-        homework_date: today,
+        homework_date: hwDueDate || today,
       },
       { silentToast: `Homework published to ${assignedClassName} Parents!` }
     );
-    if (res) {
+    if (res?.ok) {
+      if (res.homework) {
+        setLastPostedHw(res.homework);
+      }
       setHwTitle("");
       setHwInstructions("");
       setHwImage("");
       setHwImageKb(0);
     }
+  };
+
+  const buildHomeworkWhatsAppDetails = (hw: Homework) => {
+    const origin =
+      typeof window !== "undefined" && window.location.origin
+        ? window.location.origin
+        : "https://vidyasetu-school-os.vercel.app";
+    const slug = snapshot?.settings.slug;
+    const parentUrl = slug
+      ? `${origin}/parent?school=${encodeURIComponent(slug)}`
+      : `${origin}/parent`;
+    const lines = [
+      `*${snapshot!.settings.school_name}* — Daily Homework (${hw.class_name})`,
+      `• Subject: ${hw.subject}`,
+      `• Topic: ${hw.title}`,
+      `• Instructions: ${hw.instructions}`,
+      `• Date / Due: ${hw.homework_date}`,
+    ];
+    if (hw.attachment_base64 && hw.attachment_base64.startsWith("http")) {
+      lines.push(`• Board Photo: ${hw.attachment_base64}`);
+    } else if (hw.attachment_base64) {
+      lines.push(`• Board Photo attached inside Parent Portal`);
+    }
+    lines.push(``, `Parent Portal: ${parentUrl}`);
+    const text = lines.join("\n");
+    const waHref = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    return { text, waHref };
   };
 
   const handleSaveMarks = async (e: React.FormEvent) => {
@@ -522,17 +561,46 @@ export function TeacherPortal() {
               />
             </div>
 
-            <div className="p-3 rounded-xl bg-white/80 border border-slate-200 space-y-2">
-              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <ImagePlus className="w-4 h-4 text-indigo-600" />
-                Attach Worksheet Image (Auto-compressed &lt;80 KB)
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">
+                Date / Due Date
               </label>
               <input
-                type="file"
-                accept="image/*"
-                onChange={handleHomeworkImage}
-                className="text-xs"
+                type="date"
+                value={hwDueDate}
+                onChange={(e) => setHwDueDate(e.target.value)}
+                className="glass-input w-full px-3 py-2 text-sm font-semibold"
               />
+            </div>
+
+            <div className="p-3 rounded-xl bg-white/80 border border-slate-200 space-y-2.5">
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <ImagePlus className="w-4 h-4 text-indigo-600" />
+                Board Photo / Worksheet (Auto-compressed &lt;80 KB)
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm">
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>Capture Board Photo (Camera)</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleHomeworkImage}
+                    className="hidden"
+                  />
+                </label>
+                <label className="min-h-[44px] px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                  <ImagePlus className="w-4 h-4 shrink-0" />
+                  <span>Choose Photo / Gallery</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleHomeworkImage}
+                    className="hidden"
+                  />
+                </label>
+              </div>
               {hwImage && (
                 <div className="space-y-1">
                   <p className="text-[11px] font-bold text-emerald-700">
@@ -549,37 +617,107 @@ export function TeacherPortal() {
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold cursor-pointer"
+              className="w-full min-h-[46px] py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold cursor-pointer"
             >
               Publish Homework to Parents
             </button>
+
+            {lastPostedHw && (() => {
+              const { text, waHref } = buildHomeworkWhatsAppDetails(lastPostedHw);
+              return (
+                <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
+                  <p className="text-xs font-extrabold text-emerald-900">
+                    Homework Saved! Share with Class WhatsApp Group:
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Share2 className="w-4 h-4 shrink-0" />
+                      <span>Share Homework on WhatsApp</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(text);
+                        setCopiedHwId("latest");
+                        toast.success("Copied homework text!");
+                        setTimeout(() => setCopiedHwId(""), 1800);
+                      }}
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedHwId === "latest" ? (
+                        <Check className="w-4 h-4" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                      <span>{copiedHwId === "latest" ? "Copied" : "Copy Text"}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </form>
 
           <div className="lg:col-span-7 space-y-3">
             <h3 className="text-base font-extrabold text-slate-900">
               Published Homework Feed ({assignedClassName})
             </h3>
-            {myHomework.map((hw) => (
-              <div key={hw.id} className="glass-card p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">
-                    {hw.subject}
-                  </span>
-                  <span className="text-[11px] text-slate-500">
-                    {hw.homework_date}
-                  </span>
+            {myHomework.map((hw) => {
+              const { text, waHref } = buildHomeworkWhatsAppDetails(hw);
+              return (
+                <div key={hw.id} className="glass-card p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">
+                      {hw.subject}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {hw.homework_date}
+                    </span>
+                  </div>
+                  <h4 className="font-extrabold text-slate-900">{hw.title}</h4>
+                  <p className="text-xs text-slate-600">{hw.instructions}</p>
+                  {hw.attachment_base64 && (
+                    <img
+                      src={hw.attachment_base64}
+                      alt={hw.title}
+                      className="max-h-48 rounded-xl border border-slate-200"
+                    />
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Share on WhatsApp
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(text);
+                        setCopiedHwId(hw.id);
+                        toast.success("Copied homework details!");
+                        setTimeout(() => setCopiedHwId(""), 1800);
+                      }}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedHwId === hw.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      {copiedHwId === hw.id ? "Copied" : "Copy"}
+                    </button>
+                  </div>
                 </div>
-                <h4 className="font-extrabold text-slate-900">{hw.title}</h4>
-                <p className="text-xs text-slate-600">{hw.instructions}</p>
-                {hw.attachment_base64 && (
-                  <img
-                    src={hw.attachment_base64}
-                    alt={hw.title}
-                    className="max-h-48 rounded-xl border border-slate-200"
-                  />
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

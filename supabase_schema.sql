@@ -490,11 +490,23 @@ ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS plan_billing_cycle TEXT NOT
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS plan_amount NUMERIC(10, 2) NOT NULL DEFAULT 0;
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS max_student_limit INTEGER NOT NULL DEFAULT 500;
 ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS plan_expiry_date DATE NOT NULL DEFAULT (CURRENT_DATE + INTERVAL '30 days')::date;
+ALTER TABLE school_settings ADD COLUMN IF NOT EXISTS biometric_api_key TEXT NOT NULL DEFAULT 'VS-BIO-2026-KEY';
 ALTER TABLE teachers ADD COLUMN IF NOT EXISTS photo_base64 TEXT DEFAULT '';
+ALTER TABLE teachers ADD COLUMN IF NOT EXISTS biometric_device_id TEXT DEFAULT '';
 ALTER TABLE buses ADD COLUMN IF NOT EXISTS driver_upi_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE buses ADD COLUMN IF NOT EXISTS driver_monthly_salary NUMERIC(10, 2) NOT NULL DEFAULT 15000.00;
 ALTER TABLE buses ADD COLUMN IF NOT EXISTS driver_photo_base64 TEXT DEFAULT '';
 ALTER TABLE students ADD COLUMN IF NOT EXISTS photo_base64 TEXT DEFAULT '';
+ALTER TABLE students ADD COLUMN IF NOT EXISTS biometric_device_id TEXT DEFAULT '';
+ALTER TABLE support_staff ADD COLUMN IF NOT EXISTS biometric_device_id TEXT DEFAULT '';
+
+-- Allow 'Biometric' attendance method on staff tables cleanly
+ALTER TABLE teacher_attendance DROP CONSTRAINT IF EXISTS teacher_attendance_method_check;
+ALTER TABLE teacher_attendance ADD CONSTRAINT teacher_attendance_method_check CHECK (method IN ('QR', 'GPS', 'Manual', 'Biometric'));
+ALTER TABLE support_staff_attendance DROP CONSTRAINT IF EXISTS support_staff_attendance_method_check;
+ALTER TABLE support_staff_attendance ADD CONSTRAINT support_staff_attendance_method_check CHECK (method IN ('QR', 'GPS', 'Manual', 'Biometric'));
+ALTER TABLE driver_attendance DROP CONSTRAINT IF EXISTS driver_attendance_method_check;
+ALTER TABLE driver_attendance ADD CONSTRAINT driver_attendance_method_check CHECK (method IN ('TripStart', 'QR', 'GPS', 'Manual', 'Biometric'));
 
 CREATE OR REPLACE VIEW schools AS
 SELECT * FROM school_settings;
@@ -614,6 +626,36 @@ CREATE POLICY "school_assets_public_update"
   ON storage.objects FOR UPDATE
   USING (bucket_id = 'school-assets')
   WITH CHECK (bucket_id = 'school-assets');
+
+DROP POLICY IF EXISTS "school_assets_public_delete" ON storage.objects;
+CREATE POLICY "school_assets_public_delete"
+  ON storage.objects FOR DELETE
+  USING (bucket_id = 'school-assets');
+
+-- Automatic 7-day homework media cleanup function (callable via RPC or pg_cron)
+CREATE OR REPLACE FUNCTION cleanup_old_homework_media()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  deleted_count INTEGER := 0;
+BEGIN
+  DELETE FROM storage.objects
+  WHERE bucket_id = 'school-assets'
+    AND name LIKE 'homework/%'
+    AND created_at < NOW() - INTERVAL '7 days';
+
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+
+  UPDATE homework
+  SET attachment_base64 = ''
+  WHERE homework_date < (CURRENT_DATE - INTERVAL '7 days')::date
+    AND COALESCE(attachment_base64, '') <> '';
+
+  RETURN deleted_count;
+END;
+$$;
 
 -- ============================================================================
 -- INITIAL SEED DATA (Immediately Testable Indian School Demo)

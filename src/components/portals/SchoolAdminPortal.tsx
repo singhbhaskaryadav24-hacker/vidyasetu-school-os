@@ -38,6 +38,9 @@ export function SchoolAdminPortal() {
   const [schoolSubTab, setSchoolSubTab] = useState<"transport" | "notices">(
     "transport"
   );
+  const [teachersSubTab, setTeachersSubTab] = useState<
+    "directory" | "attendance" | "payroll" | "biometric"
+  >("directory");
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeContent, setNoticeContent] = useState("");
   const [noticePriority, setNoticePriority] = useState<
@@ -305,7 +308,10 @@ export function SchoolAdminPortal() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab("teachers")}
+                  onClick={() => {
+                    setTeachersSubTab("payroll");
+                    setActiveTab("teachers");
+                  }}
                   className="p-4 rounded-2xl bg-white/80 hover:bg-white border border-slate-200 text-left transition-all cursor-pointer"
                 >
                   <p className="text-sm font-bold text-amber-700">
@@ -318,10 +324,25 @@ export function SchoolAdminPortal() {
                 <button
                   type="button"
                   onClick={() => {
+                    setTeachersSubTab("biometric");
+                    setActiveTab("teachers");
+                  }}
+                  className="p-4 rounded-2xl bg-white/80 hover:bg-white border border-slate-200 text-left transition-all cursor-pointer"
+                >
+                  <p className="text-sm font-bold text-purple-700">
+                    Biometric Fingerprint Setup &amp; CSV
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Configure webhook URL/secret key or upload offline punch logs
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     setSchoolSubTab("transport");
                     setActiveTab("school");
                   }}
-                  className="p-4 rounded-2xl bg-white/80 hover:bg-white border border-slate-200 text-left transition-all cursor-pointer"
+                  className="p-4 rounded-2xl bg-white/80 hover:bg-white border border-slate-200 text-left transition-all cursor-pointer sm:col-span-2"
                 >
                   <p className="text-sm font-bold text-sky-700">
                     Track Live School Buses
@@ -411,7 +432,9 @@ export function SchoolAdminPortal() {
           <AdminStudentsTab />
         </div>
       )}
-      {activeTab === "teachers" && <AdminTeachersPayrollTab />}
+      {activeTab === "teachers" && (
+        <AdminTeachersPayrollTab initialSubTab={teachersSubTab} />
+      )}
 
       {activeTab === "school" && (
         <div className="space-y-5">

@@ -35,6 +35,7 @@ export interface SchoolSettings {
   campus_lng: number;
   geofence_radius_m: number;
   gate_qr_token: string;
+  biometric_api_key?: string;
   school_start_time: string;
   academic_year: string;
   super_admin_email: string;
@@ -163,6 +164,7 @@ export interface Teacher {
   monthly_base_salary: number;
   pin: string;
   subject_specialty: string;
+  biometric_device_id?: string;
   photo_base64?: string;
   is_deleted: boolean;
   created_at: string;
@@ -185,7 +187,7 @@ export interface TeacherAttendance {
   check_in_lat: number | null;
   check_in_lng: number | null;
   distance_meters: number | null;
-  method: "QR" | "GPS" | "Manual";
+  method: "QR" | "GPS" | "Manual" | "Biometric";
   remarks: string;
   created_at: string;
 }
@@ -238,7 +240,7 @@ export interface DriverAttendance {
   check_in_lat: number | null;
   check_in_lng: number | null;
   distance_meters: number | null;
-  method: "TripStart" | "QR" | "GPS" | "Manual";
+  method: "TripStart" | "QR" | "GPS" | "Manual" | "Biometric";
   remarks: string;
   created_at: string;
 }
@@ -293,6 +295,7 @@ export interface Student {
   address: string;
   bus_id: string | null;
   blood_group: string;
+  biometric_device_id?: string;
   photo_base64?: string;
   admission_date: string;
   is_deleted: boolean;
@@ -438,6 +441,7 @@ export interface SupportStaff {
   monthly_base_salary: number;
   has_smartphone: boolean;
   pin: string;
+  biometric_device_id?: string;
   photo_base64?: string;
   is_deleted: boolean;
   created_at: string;
@@ -453,7 +457,7 @@ export interface SupportStaffAttendance {
   check_in_lat: number | null;
   check_in_lng: number | null;
   distance_meters: number | null;
-  method: "QR" | "GPS" | "Manual";
+  method: "QR" | "GPS" | "Manual" | "Biometric";
   remarks: string;
   created_at: string;
 }

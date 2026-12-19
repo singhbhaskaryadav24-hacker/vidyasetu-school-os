@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Bus as BusIcon,
@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Fingerprint,
   IdCard,
   Plus,
   Printer,
@@ -25,6 +26,7 @@ import {
   ShareLoginButtons,
   ShareLoginModal,
 } from "@/components/ShareLoginControl";
+import { AdminBiometricTab } from "./AdminBiometricTab";
 import { formatINR, getTodayISO } from "@/lib/geo";
 import { ShareLoginPayload } from "@/lib/shareLogin";
 import {
@@ -55,11 +57,19 @@ const SUPPORT_DESIGNATIONS = [
   "Office Attendant",
 ];
 
-export function AdminTeachersPayrollTab() {
+type AdminTeachersSubTab = "directory" | "attendance" | "payroll" | "biometric";
+
+export function AdminTeachersPayrollTab({
+  initialSubTab = "directory",
+}: {
+  initialSubTab?: AdminTeachersSubTab;
+}) {
   const { snapshot, runAction } = useSchool();
-  const [subTab, setSubTab] = useState<"directory" | "attendance" | "payroll">(
-    "directory"
-  );
+  const [subTab, setSubTab] = useState<AdminTeachersSubTab>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
   const [staffFilter, setStaffFilter] = useState<StaffRoleFilter>("all");
   const [teacherModal, setTeacherModal] = useState<Partial<Teacher> | null>(null);
   const [driverModal, setDriverModal] = useState<Partial<Bus> | null>(null);
@@ -391,6 +401,11 @@ export function AdminTeachersPayrollTab() {
                 label: "Unified Staff Payroll",
                 icon: Wallet,
               },
+              {
+                id: "biometric" as const,
+                label: "Biometric Device",
+                icon: Fingerprint,
+              },
             ].map((t) => (
               <button
                 key={t.id}
@@ -516,6 +531,9 @@ export function AdminTeachersPayrollTab() {
                         <div className="min-w-0">
                           <span className="text-[11px] font-mono font-bold text-indigo-600">
                             {t.employee_code} • PIN: {t.pin}
+                            {t.biometric_device_id
+                              ? ` • Bio #${t.biometric_device_id}`
+                              : ""}
                           </span>
                           <h3 className="text-base font-extrabold text-slate-900 truncate">
                             {t.full_name}
@@ -755,6 +773,9 @@ export function AdminTeachersPayrollTab() {
                             <span className="text-[11px] font-mono font-bold text-teal-700">
                               {st.employee_code}
                               {st.has_smartphone ? ` • PIN: ${st.pin}` : ""}
+                              {st.biometric_device_id
+                                ? ` • Bio #${st.biometric_device_id}`
+                                : ""}
                             </span>
                             <h3 className="text-base font-extrabold text-slate-900 truncate">
                               {st.full_name}
@@ -1267,6 +1288,8 @@ export function AdminTeachersPayrollTab() {
         </div>
       )}
 
+      {subTab === "biometric" && <AdminBiometricTab />}
+
       {/* Add / Edit Teacher Modal */}
       <GlassModal
         open={Boolean(teacherModal)}
@@ -1392,6 +1415,23 @@ export function AdminTeachersPayrollTab() {
                     })
                   }
                   className="glass-input w-full px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  Biometric Device User ID (Optional Mapping)
+                </label>
+                <input
+                  type="text"
+                  value={teacherModal.biometric_device_id || ""}
+                  onChange={(e) =>
+                    setTeacherModal({
+                      ...teacherModal,
+                      biometric_device_id: e.target.value.trim(),
+                    })
+                  }
+                  placeholder="e.g., 101 on fingerprint machine"
+                  className="glass-input w-full px-3 py-2 text-sm font-mono"
                 />
               </div>
               <PhotoUploadField
@@ -1656,6 +1696,23 @@ export function AdminTeachersPayrollTab() {
                   onChange={(e) =>
                     setSupportModal({ ...supportModal, pin: e.target.value })
                   }
+                  className="glass-input w-full px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  Biometric Device User ID (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={supportModal.biometric_device_id || ""}
+                  onChange={(e) =>
+                    setSupportModal({
+                      ...supportModal,
+                      biometric_device_id: e.target.value.trim(),
+                    })
+                  }
+                  placeholder="e.g., 201 on machine"
                   className="glass-input w-full px-3 py-2 text-sm font-mono"
                 />
               </div>

@@ -67,6 +67,7 @@ export function createInitialSeedSnapshot(): SchoolDatabaseSnapshot {
       campus_lng: 80.9462,
       geofence_radius_m: 50,
       gate_qr_token: "VIDYASETU-GATE-2026-SECURE",
+      biometric_api_key: "VS-BIO-2026-KEY",
       school_start_time: "08:00",
       academic_year: "2026-27",
       super_admin_email: "owner@vidyasetu.edu.in",

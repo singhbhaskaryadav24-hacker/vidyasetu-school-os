@@ -41,10 +41,12 @@ import {
   SchoolClass,
   SchoolSettings,
   Student,
+  StudentAttendance,
   SupportStaff,
   SupportStaffAttendance,
   SupportStaffSalary,
   Teacher,
+  TeacherAttendance,
   TeacherAttendanceStatus,
   TeacherSalary,
 } from "@/types/school";
@@ -215,6 +217,7 @@ export async function POST(req: NextRequest) {
         gate_qr_token: `GATE-${uniqueSlug.slice(0, 12).toUpperCase()}-${randomUUID()
           .slice(0, 6)
           .toUpperCase()}`,
+        biometric_api_key: `VS-BIO-${randomUUID().slice(0, 8).toUpperCase()}`,
         school_start_time: String(payload.school_start_time || "08:00"),
         academic_year: String(payload.academic_year || "2026-27"),
         super_admin_email: ownerBase.super_admin_email,
@@ -417,6 +420,9 @@ export async function POST(req: NextRequest) {
         monthly_base_salary: Number(payload.monthly_base_salary || 18000),
         pin: String(payload.pin || "1234").trim(),
         subject_specialty: String(payload.subject_specialty || "All Subjects").trim(),
+        biometric_device_id: String(
+          payload.biometric_device_id ?? existing?.biometric_device_id ?? ""
+        ).trim(),
         photo_base64: String(payload.photo_base64 ?? existing?.photo_base64 ?? ""),
         is_deleted: false,
         created_at: existing?.created_at || now,
@@ -669,6 +675,9 @@ export async function POST(req: NextRequest) {
         ),
         has_smartphone: Boolean(payload.has_smartphone ?? existing?.has_smartphone ?? false),
         pin: String(payload.pin || existing?.pin || "1234").trim(),
+        biometric_device_id: String(
+          payload.biometric_device_id ?? existing?.biometric_device_id ?? ""
+        ).trim(),
         photo_base64: String(payload.photo_base64 ?? existing?.photo_base64 ?? ""),
         is_deleted: false,
         created_at: existing?.created_at || now,
@@ -1299,6 +1308,9 @@ export async function POST(req: NextRequest) {
         address: String(payload.address || "").trim(),
         bus_id: (payload.bus_id as string) || null,
         blood_group: String(payload.blood_group || "O+"),
+        biometric_device_id: String(
+          payload.biometric_device_id ?? existing?.biometric_device_id ?? ""
+        ).trim(),
         photo_base64: String(payload.photo_base64 ?? existing?.photo_base64 ?? ""),
         admission_date: existing?.admission_date || getTodayISO(),
         is_deleted: false,
@@ -1613,13 +1625,46 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "CREATE_HOMEWORK") {
+      const hwId = randomUUID();
+      let attachmentUrl = String(payload.attachment_base64 || "");
+
+      // Upload compressed image to Supabase Storage under school-isolated path homework/${schoolId}/...
+      if (sb && attachmentUrl.startsWith("data:image/")) {
+        try {
+          const match = attachmentUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+          if (match) {
+            const contentType = match[1];
+            const ext = contentType.includes("png")
+              ? "png"
+              : contentType.includes("webp")
+              ? "webp"
+              : "jpg";
+            const fileBuffer = Buffer.from(match[2], "base64");
+            const storagePath = `homework/${schoolId}/${hwId}.${ext}`;
+            const { error: uploadErr } = await sb.storage
+              .from("school-assets")
+              .upload(storagePath, fileBuffer, { contentType, upsert: true });
+            if (!uploadErr) {
+              const { data: pubData } = sb.storage
+                .from("school-assets")
+                .getPublicUrl(storagePath);
+              if (pubData?.publicUrl) {
+                attachmentUrl = pubData.publicUrl;
+              }
+            }
+          }
+        } catch (storageErr) {
+          console.warn("Storage upload fallback to compressed data URL:", storageErr);
+        }
+      }
+
       const record: Homework = {
-        id: randomUUID(),
+        id: hwId,
         class_name: String(payload.class_name || ""),
         subject: String(payload.subject || ""),
         title: String(payload.title || "").trim(),
         instructions: String(payload.instructions || "").trim(),
-        attachment_base64: String(payload.attachment_base64 || ""),
+        attachment_base64: attachmentUrl,
         teacher_id: (payload.teacher_id as string) || null,
         teacher_name: String(payload.teacher_name || ""),
         homework_date: String(payload.homework_date || getTodayISO()),
@@ -1636,6 +1681,257 @@ export async function POST(req: NextRequest) {
         commit();
       }
       return NextResponse.json({ ok: true, homework: record });
+    }
+
+    if (action === "CLEANUP_OLD_HOMEWORK") {
+      const cutoffDate = addDaysISO(getTodayISO(), -7);
+      const snapshot = await getSnapshot();
+      const expired = snapshot.homework.filter(
+        (h) => h.homework_date < cutoffDate && Boolean(h.attachment_base64)
+      );
+      let cleanedCount = 0;
+
+      if (sb) {
+        try {
+          const folder = `homework/${schoolId}`;
+          const { data: files } = await sb.storage
+            .from("school-assets")
+            .list(folder, { limit: 200 });
+          if (files && files.length > 0) {
+            const cutoffMs = Date.now() - 7 * 86400000;
+            const oldPaths = files
+              .filter(
+                (f) =>
+                  f.created_at && new Date(f.created_at).getTime() < cutoffMs
+              )
+              .map((f) => `${folder}/${f.name}`);
+            if (oldPaths.length > 0) {
+              await sb.storage.from("school-assets").remove(oldPaths);
+              cleanedCount += oldPaths.length;
+            }
+          }
+          // Also invoke SQL RPC if present
+          await sb.rpc("cleanup_old_homework_media");
+        } catch {
+          // ignore if storage/rpc unavailable
+        }
+        for (const h of expired) {
+          await eqSchool(
+            sb
+              .from("homework")
+              .update({ attachment_base64: "" })
+              .eq("id", h.id)
+          );
+          cleanedCount += 1;
+        }
+      } else {
+        const { store, commit } = getLocalMutator();
+        for (const h of store.homework) {
+          if (h.homework_date < cutoffDate && h.attachment_base64) {
+            h.attachment_base64 = "";
+            cleanedCount += 1;
+          }
+        }
+        commit();
+      }
+      return NextResponse.json({ ok: true, cleanedCount, cutoffDate });
+    }
+
+    if (action === "REGENERATE_BIOMETRIC_KEY") {
+      const newKey = `VS-BIO-${randomUUID().slice(0, 8).toUpperCase()}`;
+      if (sb) {
+        const { error } = await sb
+          .from("school_settings")
+          .update({ biometric_api_key: newKey, updated_at: now })
+          .eq("id", schoolId);
+        if (error) throw error;
+      } else {
+        const { store, commit } = getLocalMutator();
+        store.settings.biometric_api_key = newKey;
+        store.settings.updated_at = now;
+        commit();
+      }
+      return NextResponse.json({ ok: true, biometric_api_key: newKey });
+    }
+
+    if (action === "IMPORT_BIOMETRIC_ATTENDANCE") {
+      const snapshot = await getSnapshot();
+      const rows =
+        (payload.rows as Array<{
+          biometric_id: string;
+          date: string;
+          punch_time: string;
+          status?: string;
+        }>) || [];
+      if (!rows.length) {
+        return NextResponse.json(
+          { error: "No biometric rows provided." },
+          { status: 400 }
+        );
+      }
+
+      const startTime = snapshot.settings.school_start_time || "08:00";
+      const teacherUpserts: TeacherAttendance[] = [];
+      const supportUpserts: SupportStaffAttendance[] = [];
+      const studentUpserts: StudentAttendance[] = [];
+      const unmatchedIds: string[] = [];
+
+      for (const r of rows) {
+        const bioId = String(r.biometric_id || "").trim();
+        const dateISO = String(r.date || getTodayISO()).trim();
+        const punchTime = String(r.punch_time || "08:00").trim().slice(0, 5);
+        if (!bioId) continue;
+
+        const norm = bioId.toLowerCase();
+        const explicitStatus = r.status as TeacherAttendanceStatus | undefined;
+        const staffStatus: TeacherAttendanceStatus =
+          explicitStatus &&
+          ["Present", "Late", "Absent", "Half-Day", "Leave"].includes(explicitStatus)
+            ? explicitStatus
+            : punchTime > startTime
+            ? "Late"
+            : "Present";
+
+        const t = snapshot.teachers.find(
+          (item) =>
+            !item.is_deleted &&
+            ((item.biometric_device_id &&
+              item.biometric_device_id.trim().toLowerCase() === norm) ||
+              item.employee_code.trim().toLowerCase() === norm)
+        );
+        if (t) {
+          teacherUpserts.push({
+            id: randomUUID(),
+            teacher_id: t.id,
+            attendance_date: dateISO,
+            status: staffStatus,
+            check_in_time: punchTime,
+            check_out_time: "",
+            check_in_lat: null,
+            check_in_lng: null,
+            distance_meters: null,
+            method: "Biometric",
+            remarks: `Biometric CSV (#${bioId}) at ${punchTime}`,
+            created_at: now,
+          });
+          continue;
+        }
+
+        const stf = snapshot.support_staff.find(
+          (item) =>
+            !item.is_deleted &&
+            ((item.biometric_device_id &&
+              item.biometric_device_id.trim().toLowerCase() === norm) ||
+              item.employee_code.trim().toLowerCase() === norm)
+        );
+        if (stf) {
+          supportUpserts.push({
+            id: randomUUID(),
+            staff_id: stf.id,
+            attendance_date: dateISO,
+            status: staffStatus,
+            check_in_time: punchTime,
+            check_out_time: "",
+            check_in_lat: null,
+            check_in_lng: null,
+            distance_meters: null,
+            method: "Biometric",
+            remarks: `Biometric CSV (#${bioId}) at ${punchTime}`,
+            created_at: now,
+          });
+          continue;
+        }
+
+        const stu = snapshot.students.find(
+          (item) =>
+            !item.is_deleted &&
+            ((item.biometric_device_id &&
+              item.biometric_device_id.trim().toLowerCase() === norm) ||
+              item.admission_id.trim().toLowerCase() === norm)
+        );
+        if (stu) {
+          studentUpserts.push({
+            id: randomUUID(),
+            student_id: stu.id,
+            class_name: stu.class_name,
+            attendance_date: dateISO,
+            status: explicitStatus === "Absent" ? "Absent" : "Present",
+            marked_by_teacher_id: null,
+            created_at: now,
+          });
+          continue;
+        }
+
+        unmatchedIds.push(bioId);
+      }
+
+      if (sb) {
+        if (teacherUpserts.length > 0) {
+          const { error } = await sb
+            .from("teacher_attendance")
+            .upsert(withSchoolArray(teacherUpserts), {
+              onConflict: "teacher_id,attendance_date",
+            });
+          if (error) throw error;
+        }
+        if (supportUpserts.length > 0) {
+          const { error } = await sb
+            .from("support_staff_attendance")
+            .upsert(withSchoolArray(supportUpserts), {
+              onConflict: "staff_id,attendance_date",
+            });
+          if (error) throw error;
+        }
+        if (studentUpserts.length > 0) {
+          const { error } = await sb
+            .from("student_attendance")
+            .upsert(withSchoolArray(studentUpserts), {
+              onConflict: "student_id,attendance_date",
+            });
+          if (error) throw error;
+        }
+      } else {
+        const { store, commit } = getLocalMutator();
+        for (const rec of teacherUpserts) {
+          const idx = store.teacher_attendance.findIndex(
+            (a) =>
+              a.teacher_id === rec.teacher_id &&
+              a.attendance_date === rec.attendance_date
+          );
+          if (idx >= 0) store.teacher_attendance[idx] = rec;
+          else store.teacher_attendance.push(rec);
+        }
+        for (const rec of supportUpserts) {
+          const idx = store.support_staff_attendance.findIndex(
+            (a) =>
+              a.staff_id === rec.staff_id &&
+              a.attendance_date === rec.attendance_date
+          );
+          if (idx >= 0) store.support_staff_attendance[idx] = rec;
+          else store.support_staff_attendance.push(rec);
+        }
+        for (const rec of studentUpserts) {
+          const idx = store.student_attendance.findIndex(
+            (a) =>
+              a.student_id === rec.student_id &&
+              a.attendance_date === rec.attendance_date
+          );
+          if (idx >= 0) store.student_attendance[idx] = rec;
+          else store.student_attendance.push(rec);
+        }
+        commit();
+      }
+
+      const matchedCount =
+        teacherUpserts.length + supportUpserts.length + studentUpserts.length;
+      return NextResponse.json({
+        ok: true,
+        matchedCount,
+        teacherCount: teacherUpserts.length,
+        supportCount: supportUpserts.length,
+        studentCount: studentUpserts.length,
+        unmatchedIds,
+      });
     }
 
     if (action === "CREATE_EXAM") {

@@ -439,6 +439,9 @@ export function AdminStudentsTab() {
                   <div className="min-w-0">
                     <span className="text-[11px] font-mono font-bold text-indigo-600">
                       {st.admission_id} • Roll #{st.roll_number}
+                      {st.biometric_device_id
+                        ? ` • Bio #${st.biometric_device_id}`
+                        : ""}
                     </span>
                     <h3 className="text-base font-extrabold text-slate-900 truncate">
                       {st.student_name}
@@ -714,6 +717,23 @@ export function AdminStudentsTab() {
                     })
                   }
                   className="glass-input w-full px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  Biometric Device User ID (Optional Mapping)
+                </label>
+                <input
+                  type="text"
+                  value={studentModal.biometric_device_id || ""}
+                  onChange={(e) =>
+                    setStudentModal({
+                      ...studentModal,
+                      biometric_device_id: e.target.value.trim(),
+                    })
+                  }
+                  placeholder="e.g., 1001 or S-101 on eSSL/ZKTeco machine"
+                  className="glass-input w-full px-3 py-2 text-sm font-mono"
                 />
               </div>
               <div className="sm:col-span-2">
